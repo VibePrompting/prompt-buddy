@@ -1,335 +1,342 @@
 # Prompt Buddy
 
-Személyes prompt-segéd Windowsra. A Claude beviteli mezője fölé illeszkedik, és gépelés közben segít
-jobb promptot írni: pontozza a promptot, tisztázó kérdéseket tesz fel, célzott javításokat javasol,
-befejezi a mondatot, és ajánlja a telepített Claude Code skilleket, agenteket és parancsokat.
-Magyarul és angolul is működik.
+**English** · [Magyar](README.hu.md)
 
-A Prompt Buddy a Claude alkalmazásokat **nem módosítja**. Egy saját, átlátszó panelt tesz a Claude
-beviteli doboza fölé, és a kész promptot onnan illeszti be.
+A personal prompt assistant for Windows. It sits on top of Claude's input box and helps you write
+better prompts while you type: it scores your prompt, asks clarifying questions, proposes targeted
+fixes, completes your sentence, and suggests the Claude Code skills, agents and commands you have
+installed. It works in English and Hungarian.
 
-> **Állapot:** személyes projekt, aktív fejlesztés alatt. Csak Windowson és Python 3.14-en tesztelve.
+Prompt Buddy does **not** modify the Claude apps. It places its own transparent panel over Claude's
+input box and pastes the finished prompt from there.
 
----
-
-## Tartalom
-
-- [Hol működik](#hol-működik)
-- [Funkciók](#funkciók)
-- [Követelmények](#követelmények)
-- [Telepítés](#telepítés)
-- [Első indítás és beállítás](#első-indítás-és-beállítás)
-- [Használat](#használat)
-- [Gyorsbillentyűk](#gyorsbillentyűk)
-- [Beállítások](#beállítások)
-- [Az Obsidian-vault mappa](#az-obsidian-vault-mappa)
-- [Adatkezelés és költség](#adatkezelés-és-költség)
-- [Tesztek](#tesztek)
-- [Ismert korlátok](#ismert-korlátok)
-- [A projekt felépítése](#a-projekt-felépítése)
-- [Licenc](#licenc)
+> **Status:** personal project under active development. Tested on Windows with Python 3.14 only.
 
 ---
 
-## Hol működik
+## Contents
 
-| Felület | Állapot |
+- [Where it works](#where-it-works)
+- [Features](#features)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [First start and setup](#first-start-and-setup)
+- [Usage](#usage)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+- [Settings](#settings)
+- [The Obsidian vault folder](#the-obsidian-vault-folder)
+- [Data handling and cost](#data-handling-and-cost)
+- [Tests](#tests)
+- [Known limitations](#known-limitations)
+- [Project layout](#project-layout)
+- [License](#license)
+
+---
+
+## Where it works
+
+| Surface | Status |
 |---|---|
-| Claude asztali alkalmazás (Windows) | működik |
-| Claude Code a VS Code-ban | működik |
-| claude.ai böngészőben (Chrome, Edge, Firefox…) | működik, de kevésbé kipróbált |
+| Claude desktop app (Windows) | works |
+| Claude Code in VS Code | works |
+| claude.ai in a browser (Chrome, Edge, Firefox…) | works, less tested |
 
-A beviteli mezőt a Windows UI Automation segítségével követi. Ha a Claude ablaka mozog vagy
-átméreteződik, a panel vele együtt mozog.
+Prompt Buddy follows the input box through Windows UI Automation. When the Claude window moves or
+resizes, the panel moves with it.
 
-## Funkciók
+## Features
 
-### Pontozás
-A gépelés rövid szünete után (alapból 1 mp) a prompt pontszámot kap 0–100 között, négy szempont
-szerint: cél, kontextus, konkrétság és formátum. A pontozást a Claude Haiku végzi. Választhatóan a
-TypeSafe **Jev** modell is pontozhat, vagy a kettő összevethető (lásd [Beállítások](#beállítások)).
+### Scoring
+After a short pause in typing (1 second by default), the prompt gets a score from 0 to 100 on four
+criteria: goal, context, specificity and format. Claude Haiku does the scoring. Optionally, the
+TypeSafe **Jev** model can score instead, or both can run side by side (see [Settings](#settings)).
 
-### Tisztázó kérdések
-A Prompt Buddy kérdéseket tesz fel arról, ami a promptból hiányzik (például: kinek szól, milyen
-formátumban kéred, mi a határidő). A válaszok mondatként kerülnek a promptba. A kérdések lenyitható
-sor mögött vannak, több válasz is kiválasztható. Ha a prompt vagy a kontextuskártyák már
-megválaszolnak egy kérdést, az nem jelenik meg.
+### Clarifying questions
+Prompt Buddy asks about what is missing from the prompt (for example: who it is for, what format you
+want, what the deadline is). Your answers are added to the prompt as sentences. The questions sit
+behind a collapsible row, and you can pick more than one answer. A question is skipped if the prompt
+or your context cards already answer it.
 
-### Kék javaslatok (automatikus javítás)
-A program célzott javításokat javasol: helyesírás, egyértelműség, konkrétság, formátum. A javasolt
-részek kéken kiemelve jelennek meg, egy buborékkal, amely csak a változást mutatja.
-**Tab** elfogadja, **Shift+Tab** elveti. Négy erősségi szint van (a ⚙ beállításokban), a
-helyesírási javaslatok külön kikapcsolhatók. Kitalált adat helyett helyőrzőt javasol, például
-`[nyelv és verzió]`.
+### Blue suggestions (automatic fixes)
+Prompt Buddy proposes targeted fixes: spelling, clarity, specificity, format. Suggested parts are
+highlighted in blue, with a bubble that shows only the change. **Tab** accepts, **Shift+Tab**
+rejects. There are four strength levels (in ⚙ Settings), and spelling suggestions can be turned off
+separately. Instead of inventing facts, it suggests placeholders such as `[language and version]`.
 
-### Prediktív szöveg (szellemszöveg)
-Gépelés közben halvány szürke folytatás jelenik meg a kurzor után. **Tab** a következő szót fogadja
-el, **két gyors Tab** a teljes javaslatot, **Ctrl+→** a következő szót. Két forrásból dolgozik:
-a saját szókincsedből (helyben, ingyen, offline is) és választhatóan egy AI-mondatbefejezésből.
+### Predictive text (ghost text)
+While you type, a faint grey continuation appears after the cursor. **Tab** accepts the next word,
+**Tab twice quickly** accepts the whole suggestion, **Ctrl+→** accepts the next word. It draws on two
+sources: your own vocabulary (local, free, works offline) and, optionally, AI sentence completion.
 
-### Skill-, agent- és parancsajánló
-Gépelés közben a mező alatt egy sor ajánl egy illő, **telepített** Claude Code skillt, agentet vagy
-parancsot, egymondatos magyarázattal (például ötlet tervezésekor a brainstorming skillt, hibakeresésnél
-a debugging skillt).
+### Skill, agent and command suggestions
+While you type, a line below the input box suggests a matching **installed** Claude Code skill, agent
+or command, with a one-line reason (for example the brainstorming skill when you plan an idea, or a
+debugging skill when you chase a bug).
 
-- **Ctrl+Space** beilleszti. Claude Code-ban `/azonosító` formában a prompt elejére, a claude.ai-on
-  és az asztali appban egy kérő mondattal (például „Használd a docx skillt.”).
-- **Ctrl+Shift+Space** elveti. Az elvetett elemet ennél a promptnál többet nem ajánlja.
-- Helyben fut, **API-költség nélkül**. A kulcsszavak a vaultban, a `Skill-ajánló.md` jegyzetben
-  szerkeszthetők.
-- Választható: új skillhez a Claude Haiku 5.5 automatikusan kulcsszavakat ír (kb. 0,001 $ elemenként).
+- **Ctrl+Space** inserts it. In Claude Code it goes at the start of the prompt as `/id`; in claude.ai
+  and the desktop app it is inserted as a request sentence (for example "Use the docx skill.").
+- **Ctrl+Shift+Space** dismisses it. A dismissed item is not suggested again for that prompt.
+- It runs locally, with **no API cost**. The keywords live in your vault, in the `Skill-ajánló.md`
+  note, and you can edit them.
+- Optional: for a newly installed skill, Claude Haiku 5.5 writes the keywords automatically
+  (about $0.001 per item).
 
-### Teljes átírás
-Az **Átírás** gomb a válaszaid és a választott mód alapján teljesen újraírja a promptot. Az
-eredmény diff nézetben jelenik meg, így látszik, mi változott. Ez a funkció csak gombnyomásra fut,
-gépelés közben soha.
+### Full rewrite
+The **Rewrite** button rewrites the whole prompt based on your answers and the selected mode. The
+result is shown as a diff, so you can see what changed. It runs only when you press the button,
+never while you type.
 
-### Módok
-Esetre szabott módok, mindegyik saját kérdezési és javítási szabályokkal:
+### Modes
+Modes tailored to the task, each with its own questioning and fixing rules:
 
-| Mód | Mire való |
+| Mode | What it is for |
 |---|---|
-| 💻 Kódolás és automatizálás | programozás, szkriptek (Claude Code-ban ez az alapértelmezett) |
-| 🎓 Iskola és egyetem | tanulás, beadandók |
-| ✉️ Üzleti kommunikáció | levelek, üzenetek |
-| 📊 Elemzés és döntés-előkészítés | összehasonlítás, ajánlás |
-| 🗂️ Dokumentáció és tudásbázis | leírások, útmutatók |
-| 🎨 Marketing és kreatív tartalom | szövegírás, kampány |
-| 🔁 Loop engineer | hosszú, ismétlődő ágensfeladatok |
-| Általános | minden más |
+| 💻 Coding & automation | programming, scripts (default in Claude Code) |
+| 🎓 School & university | studying, assignments |
+| ✉️ Business communication | emails, messages |
+| 📊 Analysis & decision support | comparisons, recommendations, reports |
+| 🗂️ Documentation & knowledge base | descriptions, guides |
+| 🎨 Marketing & creative content | copywriting, campaigns |
+| 🔁 Loop engineer | long, repeating agent tasks |
+| General | everything else |
 
-A módok a vaultban szerkeszthető jegyzetek (`Módok/` mappa). A program minden használatkor
-újraolvassa őket. Felületenként megjegyzi, melyik módot használtad utoljára.
+Modes are editable notes in your vault (`Módok/` folder), and Prompt Buddy re-reads them every time
+it uses them. It remembers the mode you last used on each surface.
 
-### Kontextuskártyák
-A vault `Kontextus/` mappájában lévő jegyzeteket („Rólam”, „A Prompt Buddyról” és
-projektenként egy kártya) a program a modellnek is átadja. Így a kérdések és javaslatok rólad és a
-projektedről szólnak. A Claude asztali appban az aktív projektet a program felismeri, és a hozzá
-tartozó kártyát használja.
+### Context cards
+Notes in the vault's `Kontextus/` folder ("Rólam" = about me, "A Prompt Buddyról" = about Prompt
+Buddy, and one card per project) are passed to the model, so questions and suggestions fit you and
+your project. In the Claude desktop app Prompt Buddy detects the active project and uses its card.
 
-### Mentett promptok
-A **Mentett** fülön minden korábbi prompt megtalálható. A program relevancia szerint ajánl
-közülük (legfeljebb 10-et), hogy egy jól bevált promptot újra tudj használni.
+### Saved prompts
+The **Saved** tab lists all your earlier prompts. Prompt Buddy recommends the most relevant ones
+(up to 10), so you can reuse a prompt that worked well.
 
-### Napló, visszajelzés és tanulás
-- Minden munkamenet egy helyi naplóba kerül (`%APPDATA%\PromptBuddy\naplo\`).
-- Küldés után a panel megkérdezi, milyen lett a Claude válasza (jó / közepes / újra kellett kérdeznem).
-- A program a naplóból tanul: a gyakran elutasított javaslattípusokat ritkábban mutatja.
-- Választhatóan minden prompt egy napi jegyzetbe is bekerül a vaultban (`Prompt-napló/`).
-  A **#privát** vagy **#private** címkéjű prompt ide nem kerül be.
-- Hetente összefoglaló készül a vaultba (`Heti összefoglaló/`), és a tálcamenüből is kérhető.
+### Log, feedback and learning
+- Every session goes to a local log (`%APPDATA%\PromptBuddy\naplo\`).
+- After you send a prompt, the panel asks how Claude's answer was (good / so-so / I had to ask again).
+- Prompt Buddy learns from the log: suggestion types you often reject are shown less often.
+- Optionally, every prompt is also written to a daily note in your vault (`Prompt-napló/`). Prompts
+  tagged **#private** (or **#privát**) are never written there.
+- A weekly summary is written to the vault (`Heti összefoglaló/`); you can also request it from the
+  tray menu.
 
-### Költségnapló
-A ⚙ beállításokban látszik az utolsó 30 nap API-használata hívástípusonként: hívásszám, tokenek
-és becsült költség. Promptszöveget a költségnapló nem tárol.
+### Cost log
+⚙ Settings shows your API usage for the last 30 days by call type: number of calls, tokens and
+estimated cost. The cost log never stores prompt text.
 
-### Megjelenés
-Hét panel-téma közül választhatsz: Hajnali üveg, Vajpapír, Sötétkék hajnali hangsúllyal, Eredeti
-kék, Tiszta kártya, Hajnali keret, Beszélő szellem. Van sötét mód is. Az „irányított” témák
-(Tiszta kártya, Hajnali keret, Beszélő szellem) lépésenként, egyenként mutatják a teendőt.
+### Appearance
+Seven panel themes: Dawn glass, Butter paper, Navy with a dawn accent, Original blue, Clean card,
+Dawn frame, Talking ghost. There is also a dark mode. The "guided" themes (Clean card, Dawn frame,
+Talking ghost) show one step at a time.
 
-### Nyelvek
-A felület nyelve angol vagy magyar. A kérdések, a javaslatok és az átírás mindig a **prompt
-nyelvét** követik, amelyet a program automatikusan felismer (magyar, angol vagy vegyes).
+### Languages
+The interface is in English or Hungarian. Questions, suggestions and rewrites always follow the
+**language of your prompt**, which Prompt Buddy detects automatically (English, Hungarian or mixed).
 
-### Offline mód
-API-kulcs nélkül is használható: ilyenkor a kérdések a vault `Kérdésbank.md` jegyzetének
-kulcsszavaiból jönnek, a szövegjóslás a helyi szókincsből. Az ajánló is működik offline.
+### Offline mode
+Prompt Buddy also works without an API key: questions then come from the keywords in the vault's
+`Kérdésbank.md` note (question bank), and predictive text uses your local vocabulary. Skill
+suggestions work offline too.
 
 ---
 
-## Követelmények
+## Requirements
 
-- **Windows 10 vagy 11.** A program a Windows UI Automationt használja, más rendszeren nem fut.
-- **Python 3.14.** Ezen tesztelve; régebbi verziókon nincs kipróbálva.
-- **Anthropic API-kulcs** az AI-funkciókhoz (pontozás, kérdések, javaslatok, átírás). Kulcs nélkül
-  csak az offline mód működik. Kulcsot a <https://console.anthropic.com> oldalon lehet kérni.
-- **Obsidian-vault mappa** (ajánlott). Egy sima mappa is jó, az Obsidian telepítése nem kötelező.
-- Opcionális: TypeSafe API-kulcs a Jev pontozóhoz.
+- **Windows 10 or 11.** Prompt Buddy uses Windows UI Automation and does not run on other systems.
+- **Python 3.14.** Tested on this version; older versions have not been tried.
+- **An Anthropic API key** for the AI features (scoring, questions, suggestions, rewrite). Without a
+  key only offline mode works. You can get a key at <https://console.anthropic.com>.
+- **An Obsidian vault folder** (recommended). A plain folder works too; Obsidian itself is optional.
+- Optional: a TypeSafe API key for the Jev scorer.
 
-Rendszergazdai jog **nem kell**.
+You do **not** need administrator rights.
 
-## Telepítés
+## Installation
 
-Rövid, képes útmutató: [docs/Telepitesi-utmutato.pdf](docs/Telepitesi-utmutato.pdf).
+Short guide as a PDF: [docs/Installation-Guide.pdf](docs/Installation-Guide.pdf)
+(Hungarian: [docs/Telepitesi-utmutato.pdf](docs/Telepitesi-utmutato.pdf)).
 
-1. **Python telepítése.** Töltsd le a Python 3.14-et a <https://www.python.org/downloads/> oldalról.
-   A telepítőben pipáld be az **„Add python.exe to PATH”** lehetőséget.
-2. **A kód letöltése.** Vagy a GitHub-oldalon: **Code → Download ZIP**, majd csomagold ki; vagy
-   git-tel:
+1. **Install Python.** Download Python 3.14 from <https://www.python.org/downloads/>. In the
+   installer, tick **"Add python.exe to PATH"**.
+2. **Get the code.** Either on the GitHub page: **Code → Download ZIP**, then unzip it; or with git:
    ```powershell
-   git clone https://github.com/<felhasznalonev>/prompt-buddy.git
+   git clone https://github.com/VibePrompting/prompt-buddy.git
    cd prompt-buddy
    ```
-3. **Virtuális környezet (ajánlott) és a függőségek telepítése:**
+3. **Create a virtual environment (recommended) and install the dependencies:**
    ```powershell
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
    python -m pip install -r requirements.txt
    ```
-   Ha a PowerShell nem engedi az `Activate.ps1` futtatását, előtte futtasd:
+   If PowerShell refuses to run `Activate.ps1`, run this once first:
    `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
-4. **Indítás:**
+4. **Start it:**
    ```powershell
    python app.py
    ```
-   Konzolablak nélkül: `pythonw app.py`. Hibakereséshez: `python app.py --debug`.
+   Without a console window: `pythonw app.py`. For troubleshooting: `python app.py --debug`.
 
-### Asztali parancsikon (opcionális)
-Hozz létre egy parancsikont, amelynek célja:
+### Desktop shortcut (optional)
+Create a shortcut with this target:
 ```
-"<projektmappa>\.venv\Scripts\pythonw.exe" "<projektmappa>\app.py"
+"<project folder>\.venv\Scripts\pythonw.exe" "<project folder>\app.py"
 ```
-Ikonnak a `prompt_buddy.ico` fájlt állíthatod be. A program egyszerre csak egy példányban fut, így
-a dupla kattintás nem indít el egy második példányt.
+You can use `prompt_buddy.ico` as its icon. Only one instance runs at a time, so a double click does
+not start a second copy.
 
-## Első indítás és beállítás
+## First start and setup
 
-1. Indítás után a tálcán (az óra mellett) megjelenik a Prompt Buddy ikonja.
-2. Kattints rá jobb gombbal → **Beállítások**.
-3. Add meg az **Anthropic API-kulcsot**. A kulcs a Windows Hitelesítőadat-kezelőjébe kerül, nem fájlba.
-4. Add meg az **Obsidian vault mappát**. A program ebben létrehozza a `50 Prompt Buddy` mappát az
-   alapjegyzetekkel; meglévő fájlt soha nem ír felül.
-5. Válaszd ki a felület nyelvét, a témát és a többi beállítást, majd **Mentés**.
+1. After start, the Prompt Buddy icon appears in the system tray (next to the clock).
+2. Right-click it → **Settings**.
+3. Enter your **Anthropic API key**. It is stored in the Windows Credential Manager, never in a file.
+4. Choose your **Obsidian vault folder**. Prompt Buddy creates a `50 Prompt Buddy` folder in it with
+   the starter notes; it never overwrites an existing file.
+5. Pick the interface language, the theme and the other options, then click **Save**.
 
-A beállítások a `%APPDATA%\PromptBuddy\config.json` fájlba kerülnek. Minden beállítás és
-alapértéke megtalálható a [config.example.json](config.example.json) fájlban. Ezt nem kell
-használnod, a program első induláskor magától létrehozza a sajátját.
+Settings are saved to `%APPDATA%\PromptBuddy\config.json`. Every setting and its default value is
+listed in [config.example.json](config.example.json). You don't need to copy it: Prompt Buddy creates
+its own file on first start.
 
-## Használat
+## Usage
 
-1. Nyisd meg a Claude asztali appot, a Claude Code-ot a VS Code-ban vagy a claude.ai-t.
-2. A Claude beviteli mezője mellett megjelenik a Prompt Buddy kis **szellem** figurája. Kattints
-   rá: megnyílik a panel, pontosan a Claude beviteli doboza fölött.
-3. Írd be a promptot a panelbe. Rövid szünet után megjelenik:
-   - a **pontszám** (jobb alul),
-   - a **kérdések** (lenyitható sor),
-   - a **kék javaslatok** és a **szellemszöveg**,
-   - az **ajánló sor** a mező alatt, ha illik egy skill vagy parancs.
-4. Fogadd el, amit szeretnél (Tab, Ctrl+Space), válaszolj a kérdésekre, vagy kérj **Átírást**.
-5. **Ctrl+Enter** elküldi a promptot a Claude-nak. **Esc** csak beilleszti a Claude mezőjébe,
-   elküldés nélkül.
-6. A Claude válasza után a panel megkérdezi, milyen lett a válasz. A visszajelzésből tanul.
+1. Open the Claude desktop app, Claude Code in VS Code, or claude.ai.
+2. A small **ghost** figure appears next to Claude's input box. Click it to open the panel, right
+   over Claude's input box.
+3. Type your prompt in the panel. After a short pause you get:
+   - the **score** (bottom right),
+   - the **questions** (collapsible row),
+   - **blue suggestions** and **ghost text**,
+   - the **suggestion line** below the input box, if a skill or command fits.
+4. Accept what you like (Tab, Ctrl+Space), answer questions, or ask for a **Rewrite**.
+5. **Ctrl+Enter** sends the prompt to Claude. **Esc** only pastes it into Claude's input box,
+   without sending.
+6. After Claude answers, the panel asks how the answer was. Prompt Buddy learns from this feedback.
 
-A tálcaikon menüje: **Beállítások**, **Heti összefoglaló (eddigi hét)**, **Kilépés**.
+Tray icon menu: **Settings**, **Weekly summary (this week so far)**, **Quit**.
 
-## Gyorsbillentyűk
+## Keyboard shortcuts
 
-| Billentyű | Mit csinál |
+| Key | What it does |
 |---|---|
-| Ctrl+Enter | a prompt elküldése a Claude-nak |
-| Esc | beillesztés a Claude mezőjébe, küldés nélkül |
-| Tab | szellemszöveg: a következő szó; ha nincs szellemszöveg: a kék javaslat elfogadása |
-| Tab, Tab (gyorsan) | a teljes szellemszöveg elfogadása |
-| Ctrl+→ | a szellemszöveg következő szava |
-| Shift+Tab | a kék javaslat elvetése |
-| Ctrl+Space | a skill-/parancsajánlás beillesztése |
-| Ctrl+Shift+Space | a skill-/parancsajánlás elvetése |
-| F5 | újraelemzés most (kérdések és javaslatok) |
-| Alt+1…9 | irányított témában: válasz a kérdésre |
-| Ctrl+Z | bármely elfogadott javaslat visszavonása |
+| Ctrl+Enter | send the prompt to Claude |
+| Esc | paste into Claude's input box without sending |
+| Tab | ghost text: next word; without ghost text: accept the blue suggestion |
+| Tab, Tab (quickly) | accept the whole ghost text |
+| Ctrl+→ | next word of the ghost text |
+| Shift+Tab | reject the blue suggestion |
+| Ctrl+Space | insert the suggested skill / command |
+| Ctrl+Shift+Space | dismiss the skill / command suggestion |
+| F5 | re-analyze now (questions and suggestions) |
+| Alt+1…9 | in a guided theme: answer the question |
+| Ctrl+Z | undo an accepted suggestion |
 
-## Beállítások
+## Settings
 
-A ⚙ ablakban (vagy a `config.json` fájlban):
+In the ⚙ window (or in `config.json`):
 
-| Beállítás | `config.json` kulcs | Alapérték | Leírás |
+| Setting | `config.json` key | Default | Description |
 |---|---|---|---|
-| Mód | `mode` | `api` | `api`: Claude API; `offline`: AI nélkül, a Kérdésbankból |
-| Anthropic API-kulcs | – | – | a Windows Hitelesítőadat-kezelőben |
-| Pontozás szolgáltatója | `score_provider` | `haiku` | `haiku`, `jev` (hibánál Haiku) vagy `osszevetes` (a Haiku látszik, a Jev csak naplózódik) |
-| TypeSafe (Jev) API-kulcs | – | – | a Windows Hitelesítőadat-kezelőben |
-| Obsidian vault mappa | `vault_path` | `Dokumentumok\ObsidianVault` | ide kerül a `50 Prompt Buddy` mappa |
-| Szerző | `author` | üres | a vault-jegyzetek `felelos:` sora; üresen kimarad (csak a `config.json`-ban) |
-| Felület nyelve | `ui_lang` | `en` | `en` vagy `hu` |
-| Megjelenés | `panel_theme` | `dawn_glass` | a hét téma egyike |
-| Sötét mód | `dark_mode` | ki | |
-| Javítás erőssége | `fix_level` | `2` | `0` ki … `4` átfogó (egész szám 0 és 4 között) |
-| Helyesírási javaslatok | `fix_spelling` | be | |
-| Javaslat-buborék | `suggest_bubble` | be | ki: csak kiemelés, a javaslat súgóként |
-| Prediktív szöveg | `complete_mode` | `ai` | `off`, `local` (ingyenes, offline) vagy `ai` (helyi + AI) |
-| Skill-ajánló | `recommend_tools` | be | |
-| Automatikus kulcsszavak új skillekhez | `recommend_auto_keywords` | ki | Haiku 5.5, kb. 0,001 $ elemenként |
-| Prompt-napló a vaultba | `vault_log` | be | |
-| Gépelési szünet | `pause_ms` | `1000` | ennyi ms szünet után indul a pontozás |
-| Legrövidebb elemzett prompt | `min_chars` | `20` | karakter |
-| Modellek | `analyze_model`, `questions_model`, `rewrite_model`, `complete_model` | Haiku 4.5 / Haiku 5.5 / Sonnet 5.5 / Haiku 4.5 | |
+| Mode | `mode` | `api` | `api`: Claude API; `offline`: no AI, uses the question bank |
+| Anthropic API key | – | – | stored in Windows Credential Manager |
+| Scoring provider | `score_provider` | `haiku` | `haiku`, `jev` (falls back to Haiku on error) or `osszevetes` (comparison: Haiku is shown, Jev is only logged) |
+| TypeSafe (Jev) API key | – | – | stored in Windows Credential Manager |
+| Obsidian vault folder | `vault_path` | `Documents\ObsidianVault` | the `50 Prompt Buddy` folder is created here |
+| Author | `author` | empty | the `felelos:` (author) line in vault notes; omitted when empty (only in `config.json`) |
+| Interface language | `ui_lang` | `en` | `en` or `hu` |
+| Appearance | `panel_theme` | `dawn_glass` | one of the seven themes |
+| Dark mode | `dark_mode` | off | |
+| Fix strength | `fix_level` | `2` | `0` off … `4` comprehensive (integer 0–4) |
+| Spelling suggestions | `fix_spelling` | on | |
+| Suggestion bubble | `suggest_bubble` | on | off: highlight only, the suggestion appears as a tooltip |
+| Predictive text | `complete_mode` | `ai` | `off`, `local` (free, offline) or `ai` (local + AI) |
+| Skill suggestions | `recommend_tools` | on | |
+| Auto keywords for new skills | `recommend_auto_keywords` | off | Haiku 5.5, about $0.001 per item |
+| Prompt log to the vault | `vault_log` | on | |
+| Typing pause | `pause_ms` | `1000` | scoring starts after this many ms of pause |
+| Shortest analyzed prompt | `min_chars` | `20` | characters |
+| Models | `analyze_model`, `questions_model`, `rewrite_model`, `complete_model` | Haiku 4.5 / Haiku 5.5 / Sonnet 5.5 / Haiku 4.5 | |
 
-## Az Obsidian-vault mappa
+## The Obsidian vault folder
 
-A program **csak** a vault `50 Prompt Buddy/` mappáját olvassa és írja:
+Prompt Buddy reads and writes **only** the vault's `50 Prompt Buddy/` folder. The folder and note
+names are currently in Hungarian:
 
-| Jegyzet vagy mappa | Tartalom |
+| Note or folder | Contents |
 |---|---|
-| `Kérdésbank.md` | offline kérdések kulcsszavakkal |
-| `Skill-ajánló.md` | a skill-/parancsajánló kulcsszavai, szerkeszthető |
-| `Kontextus/` | „Rólam”, „A Prompt Buddyról”, `Projektek/` projektkártyák |
-| `Módok/` | a módok szerkeszthető jegyzetei |
-| `Mentett promptok/` | elmentett promptok |
-| `Prompt-napló/` | napi prompt-napló (ha be van kapcsolva) |
-| `Heti összefoglaló/` | heti összefoglalók |
+| `Kérdésbank.md` | question bank for offline mode, with keywords |
+| `Skill-ajánló.md` | keywords for the skill / command suggestions, editable |
+| `Kontextus/` | context cards: "Rólam" (about me), "A Prompt Buddyról" (about Prompt Buddy), `Projektek/` (projects) |
+| `Módok/` | editable notes for the modes |
+| `Mentett promptok/` | saved prompts |
+| `Prompt-napló/` | daily prompt log (if enabled) |
+| `Heti összefoglaló/` | weekly summaries |
 
-## Adatkezelés és költség
+## Data handling and cost
 
-- **Mi megy ki a gépről:** a prompt szövege (és a kontextuskártyák, a mód szövege) az Anthropic
-  API-ra, ha `api` módban vagy. A Jev bekapcsolásakor a TypeSafe API-ra is. Offline módban semmi.
-- **API-kulcsok:** a Windows Hitelesítőadat-kezelőben, soha nem fájlban vagy a vaultban.
-- **Helyi adatok** (`%APPDATA%\PromptBuddy\`): `config.json`, a napló (`naplo\`), a költségnapló
-  (`usage\`). Ezek nem kerülnek a vaultba, és nem szinkronizálódnak.
-- **Költség:** a pontozás és a kérdések olcsó Haiku-hívások; a kék javaslatok és az átírás Sonnet
-  5.5. A program a gépelés közbeni újraelemzést ritkítja, és a javaslatok állandó részét
-  gyorsítótárazza. A tényleges költség a ⚙ ablak költségnaplójában látszik.
+- **What leaves your machine:** in `api` mode, the prompt text (plus your context cards and the mode
+  text) is sent to the Anthropic API; with Jev enabled, also to the TypeSafe API. In offline mode,
+  nothing.
+- **API keys:** stored in Windows Credential Manager, never in a file or in the vault.
+- **Local data** (`%APPDATA%\PromptBuddy\`): `config.json`, the log (`naplo\`) and the cost log
+  (`usage\`). These do not go to the vault and are not synced.
+- **Cost:** scoring and questions are cheap Haiku calls; blue suggestions and rewrites use Sonnet
+  5.5. Prompt Buddy limits re-analysis while you type and caches the fixed part of the suggestion
+  request. The actual cost is shown in the cost log in ⚙ Settings.
 
-## Tesztek
+## Tests
 
-A tesztek önálló szkriptek, API-hívás nélkül (hamis kliensekkel, ideiglenes mappákban). Egy szkript
-futtatása:
+The tests are standalone scripts with no API calls (fake clients, temporary folders). Run one:
 
 ```powershell
 python tests/test_recommender.py
 ```
 
-A kimenet végén `MINDEN OK` áll, a kilépési kód 0. Hiba esetén a kód 1, és a hibás ellenőrzések
-`[HIBA]` jelöléssel látszanak. Az összes teszt egyszerre (PowerShell):
+The output ends with `MINDEN OK` ("all OK") and exit code 0. On failure the exit code is 1 and the
+failed checks are marked `[HIBA]` ("error"). Run all of them (PowerShell):
 
 ```powershell
-Get-ChildItem tests\test_*.py | ForEach-Object { python $_.FullName; if ($LASTEXITCODE) { "HIBA: $($_.Name)" } }
+Get-ChildItem tests\test_*.py | ForEach-Object { python $_.FullName; if ($LASTEXITCODE) { "FAILED: $($_.Name)" } }
 ```
 
-A `tests/compare_*.py` és a `tests/live_*.py` szkriptek **valódi** API-t vagy futó Claude-ablakot
-használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkészletnek.
+The `tests/compare_*.py` and `tests/live_*.py` scripts use the **real** API or a running Claude
+window and can cost money. They are not part of the automatic test suite.
 
-## Ismert korlátok
+## Known limitations
 
-- Csak Windows; csak Python 3.14-en tesztelve.
-- A claude.ai böngészős használata kevésbé kipróbált, mint az asztali app és a VS Code.
-- A küldés a vágólapon keresztül történik (Ctrl+A, Ctrl+V, Enter). A vágólap szöveges tartalma
-  utána visszaáll, egy vágólapon lévő kép viszont nem.
-- Ha a `config.json`-ban kézzel érvénytelen értéket adsz meg (például `"fix_level": "x"`), a
-  program nem indul el. Ilyenkor javítsd vagy töröld a `config.json` fájlt.
-- Hirtelen leálláskor (például áramszünet) a panelben lévő, el nem küldött szöveg elveszhet.
-- A skill-ajánló szándékosan óvatos: egyetlen erős szóra (például „táblázat”) még nem ajánl.
+- Windows only; tested on Python 3.14 only.
+- Using it with claude.ai in a browser is less tested than the desktop app and VS Code.
+- Some parts are still Hungarian: the starter notes Prompt Buddy creates in your vault, code
+  comments, and test output.
+- Sending goes through the clipboard (Ctrl+A, Ctrl+V, Enter). Text on the clipboard is restored
+  afterwards; an image on the clipboard is not.
+- If you put an invalid value into `config.json` by hand (for example `"fix_level": "x"`), Prompt
+  Buddy will not start. Fix or delete `config.json` in that case.
+- After a sudden shutdown (for example a power cut) unsent text in the panel can be lost.
+- Skill suggestions are deliberately cautious: a single strong word (for example "spreadsheet") is
+  not enough on its own.
 
-## A projekt felépítése
+## Project layout
 
-| Fájl | Feladat |
+| File | Responsibility |
 |---|---|
-| `app.py` | a felület: panel, szellem-figura, beállítások, tálcaikon, belépési pont |
-| `tracker.py`, `winevents.py`, `winutil.py` | a Claude ablakainak és beviteli mezőjének követése (UI Automation) |
-| `analyzer.py` | Claude API-hívások: pontozás, kérdések, javaslatok, átírás |
-| `jev_client.py` | a TypeSafe Jev pontozó kliense |
-| `completer.py` | prediktív szöveg (helyi szókincs + AI) |
-| `recommender.py`, `tools_catalog.py`, `tools_default.py` | a skill-/agent-/parancsajánló |
-| `modes.py`, `guide.py`, `guidecard.py` | módok és az irányított kártya |
-| `vault.py`, `promptlog.py`, `saved.py`, `weekly.py` | vault-jegyzetek |
-| `journal.py`, `learner.py`, `history.py`, `relevance.py` | napló, tanulás, mentett promptok |
-| `usage.py` | költségnapló |
-| `config.py`, `i18n.py`, `lang.py`, `theme.py` | beállítások, feliratok, nyelvfelismerés, témák |
-| `tests/` | önálló tesztszkriptek |
-| `docs/` | tervek, alapállapot, telepítési útmutató |
-| `research_notes/`, `reports/` | háttérkutatás a predikciós motorhoz |
+| `app.py` | the interface: panel, ghost figure, settings, tray icon, entry point |
+| `tracker.py`, `winevents.py`, `winutil.py` | following Claude's windows and input box (UI Automation) |
+| `analyzer.py` | Claude API calls: scoring, questions, suggestions, rewrite |
+| `jev_client.py` | client for the TypeSafe Jev scorer |
+| `completer.py` | predictive text (local vocabulary + AI) |
+| `recommender.py`, `tools_catalog.py`, `tools_default.py` | skill / agent / command suggestions |
+| `modes.py`, `guide.py`, `guidecard.py` | modes and the guided card |
+| `vault.py`, `promptlog.py`, `saved.py`, `weekly.py` | vault notes |
+| `journal.py`, `learner.py`, `history.py`, `relevance.py` | log, learning, saved prompts |
+| `usage.py` | cost log |
+| `config.py`, `i18n.py`, `lang.py`, `theme.py` | settings, UI strings, language detection, themes |
+| `tests/` | standalone test scripts |
+| `docs/` | installation guide (English and Hungarian PDF) |
+| `research_notes/` | background research for the prediction engine |
 
-## Licenc
+## License
 
-[MIT](LICENSE). A függőségek licence: PySide6 LGPL-3.0, uiautomation Apache-2.0, anthropic és
+[MIT](LICENSE). Dependency licenses: PySide6 LGPL-3.0, uiautomation Apache-2.0, anthropic and
 keyring MIT, psutil BSD-3-Clause.

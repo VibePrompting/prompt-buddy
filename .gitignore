@@ -14,30 +14,30 @@ dist/
 .coverage
 htmlcov/
 
-# Helyi adatok és titkok: soha ne kerüljenek a repóba.
-# (A valódi beállítás, napló és kulcs a %APPDATA%\PromptBuddy mappában és a Windows
-# Hitelesítőadat-kezelőben van, nem a projektben; ezek a sorok a véletlen másolatok ellen védenek.)
+# Local data and secrets: never commit these.
+# (The real settings, log and API keys live in %APPDATA%\PromptBuddy and in Windows
+# Credential Manager, not in the project; these lines guard against accidental copies.)
 .env
 .env.*
 *.key
 *.pem
 config.json
 config.hibas-*.json
+config.backup-*.json
 naplo/
 logs/
 *.jsonl
 *.log
 jev_osszevetes.md
+haiku55_osszevetes.*
+app.lock
 
-# Szerkesztő és operációs rendszer
+# Editor and operating system
 .vscode/
 .idea/
 Thumbs.db
 desktop.ini
-config.backup-*.json
-haiku55_osszevetes.*
-app.lock
 
-# AI-asszisztens munkafájljai (helyi munkanapló, nem a projekt része)
+# AI assistant working files (local work log, not part of the project)
 .superpowers/
 .claude/

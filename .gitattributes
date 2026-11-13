@@ -1,4 +1,5 @@
-# Egységes sorvég a repóban (LF); Windows-on a git a munkapéldányban kezeli.
+# Consistent line endings in the repo (LF); on Windows git converts them in the working copy.
 * text=auto
 *.ico binary
 *.png binary
+*.pdf binary
