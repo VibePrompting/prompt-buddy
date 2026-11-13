@@ -103,20 +103,23 @@ class Learner:
         for cat, st in sorted(self.edits.items(), key=lambda kv: kv[1].mean):
             if st.n < MIN_EVIDENCE:
                 continue
-            label = analyzer.CATEGORY_LABELS.get(cat, cat)
+            label = analyzer.CATEGORY_LABELS_EN.get(cat, cat)
             if st.mean < 0.35:
-                lines.append(f"- A(z) „{label}” javaslatokat többnyire elveti: csak akkor javasolj ilyet, "
-                             f"ha tényleg rontaná Claude válaszát.")
+                lines.append(f"- The user mostly rejects '{label}' suggestions: only suggest one "
+                             f"if it would really hurt Claude's answer.")
             elif st.mean > 0.7:
-                lines.append(f"- A(z) „{label}” javaslatokat többnyire elfogadja.")
+                lines.append(f"- The user mostly accepts '{label}' suggestions.")
         for qid, st in sorted(self.questions.items(), key=lambda kv: kv[1].mean):
             if st.n >= MIN_EVIDENCE and st.mean < 0.35:
-                lines.append(f"- A „{qid}” típusú kérdést többnyire kihagyja; ne kérdezd, ha nem muszáj.")
-        return ("### Tanult szokások (a naplóból)\n" + "\n".join(lines)) if lines else ""
+                lines.append(f"- The user mostly skips '{qid}' questions; do not ask unless you must.")
+        return ("### Learned habits (from the log)\n" + "\n".join(lines)) if lines else ""
 
-    def summary_rows(self) -> list[tuple[str, str, float, float, float]]:
-        """(fajta, név, elfogadva, elvetve, átlag) – a heti összefoglalóhoz."""
-        rows = [("javaslat", analyzer.CATEGORY_LABELS.get(c, c), s.accepted, s.rejected, s.mean)
+    def summary_rows(self, lang: str = "hu") -> list[tuple[str, str, float, float, float]]:
+        """(fajta, név, elfogadva, elvetve, átlag) – a heti összefoglalóhoz, a kért nyelven."""
+        en = lang == "en"
+        labels = analyzer.CATEGORY_LABELS_EN if en else analyzer.CATEGORY_LABELS
+        rows = [("suggestion" if en else "javaslat", labels.get(c, c), s.accepted, s.rejected, s.mean)
                 for c, s in self.edits.items()]
-        rows += [("kérdés", q, s.accepted, s.rejected, s.mean) for q, s in self.questions.items()]
+        rows += [("question" if en else "kérdés", q, s.accepted, s.rejected, s.mean)
+                 for q, s in self.questions.items()]
         return sorted(rows, key=lambda r: r[4])

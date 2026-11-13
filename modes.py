@@ -99,7 +99,8 @@ def ensure(vault_path: str) -> Path:
 
 def load(vault_path: str) -> list[Mode]:
     """Az összes mód, az Általános elöl. Hibás/olvashatatlan fájlt kihagy."""
-    modes = {GENERAL: Mode(GENERAL, "Általános", "✳️")}
+    general = "General" if vault.layout(vault_path).lang == "en" else "Általános"
+    modes = {GENERAL: Mode(GENERAL, general, "✳️")}
     try:
         base = ensure(vault_path)
     except OSError:

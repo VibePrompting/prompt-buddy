@@ -1346,7 +1346,7 @@ class InputPanel(QWidget):
             if self.cfg.get("vault_log", True) and \
                     not promptlog.is_private(self._pending.get("final_text", "")):
                 self._log(promptlog.append_feedback, self.cfg["vault_path"],
-                          self._pending["id"], journal.RATINGS[rating])
+                          self._pending["id"], rating)
             self._set_status(t("fb_thanks"))
         self.set_pending(None)
 

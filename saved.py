@@ -42,12 +42,14 @@ def save(vault_path: str, text: str, score: int | None) -> Path:
         path = base / f"{stem} ({n}).md"
         n += 1
     # vault-konvenció minimuma; a `tipus: prompt` még nincs a konvenció listáján (nyitott kérdés)
-    front = ["---", "tags: [prompt-buddy, mentett-prompt]", f"created: {date}",
-             *vault.author_line().splitlines(), "aliases: []", "tipus: prompt"]
+    en = vault.layout(vault_path).lang == "en"
+    front = ["---", f"tags: [prompt-buddy, {'saved-prompt' if en else 'mentett-prompt'}]",
+             f"created: {date}", *vault.author_line("en" if en else "hu").splitlines(), "aliases: []",
+             "type: prompt" if en else "tipus: prompt"]
     if score is not None:
-        front.append(f"pontszam: {score}")
+        front.append(f"{'score' if en else 'pontszam'}: {score}")
     if code := lang.detect(text):
-        front.append(f"nyelv: {code}")          # hu / en / mixed – kereshető és szűrhető
+        front.append(f"{'language' if en else 'nyelv'}: {code}")   # hu / en / mixed – kereshető és szűrhető
     front += ["---", ""]
     path.write_text("\n".join(front) + text.strip() + "\n", encoding="utf-8")
     return path

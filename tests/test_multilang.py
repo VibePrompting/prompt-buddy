@@ -150,6 +150,7 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp())
     journal.LOG_DIR = tmp / "naplo"            # a valódi naplót nem érinti
     vault_path = str(tmp / "vault")
+    (tmp / "vault" / vault.HU.root).mkdir(parents=True)   # ez a teszt a magyar vault-elrendezést nézi
     test_detect()
     test_offline(vault_path)
     test_phrase_model()

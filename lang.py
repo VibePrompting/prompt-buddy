@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 NAMES = {"hu": "magyar", "en": "angol", "mixed": "vegyes (magyar és angol)"}
+NAMES_EN = {"hu": "Hungarian", "en": "English", "mixed": "mixed (Hungarian and English)"}
 SHORT = {"hu": "HU", "en": "EN", "mixed": "HU+EN"}
 
 # az "a" és az "is" mindkét nyelvben gyakori, ezért egyik listában sincs benne

@@ -18,6 +18,12 @@ import config
 LOG_DIR = config.CFG_DIR / "naplo"
 FEEDBACK_MAX_AGE_S = 24 * 3600
 RATINGS = {"jo": "👍 Jó válasz", "kozepes": "😐 Közepes", "ujra": "👎 Újra kellett kérdeznem"}
+RATINGS_EN = {"jo": "👍 Good answer", "kozepes": "😐 So-so", "ujra": "👎 I had to ask again"}
+
+
+def rating_label(key: str, lang: str = "hu") -> str:
+    """A visszajelzés címkéje a kért nyelven (a vault-jegyzetekhez); ismeretlen kulcsnál maga a kulcs."""
+    return (RATINGS_EN if lang == "en" else RATINGS).get(key, key)
 
 
 def _now() -> str:

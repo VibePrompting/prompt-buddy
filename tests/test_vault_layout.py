@@ -236,12 +236,72 @@ def test_skill_note() -> None:
           n.kind == "command" and n.builtin and n.surfaces == frozenset({"claude-code", "claude-ai"}))
 
 
+SESSION = {"id": "s9", "type": "session", "action": "send", "target": "Claude desktop", "lang": "hu",
+           "final_text": "Írj egy rövid összefoglalót", "final_score": 70, "final_scores": {"cel": 80},
+           "analyses": [{"text": "Írj egy összefoglalót", "score": 40, "scores": {"cel": 50}, "questions": []}],
+           "edits": [{"category": "konkretsag", "status": "elfogadva"}],
+           "answers": [], "rewrites": [{"text": "Írj…", "accepted": False, "score_after": 60}]}
+
+
+def without_prompts(text: str) -> str:
+    """The note text without the quoted prompt lines (those stay in the prompt's own language)."""
+    return "\n".join(ln for ln in text.splitlines() if not ln.startswith(">") and "→" not in ln)
+
+
+def test_generated_notes() -> None:
+    print("Generated notes follow the vault language")
+    import i18n
+    set_ui("en")
+    e = new_vault()
+    vault.ensure(str(e))
+    i18n.set_language("hu")
+    try:
+        path = promptlog.append_session(str(e), dict(SESSION), "", modes.load(str(e))[0].title)
+        promptlog.append_rewrite(str(e), "s9", "Írj egy összefoglalót", {"text": "Írj…", "score_after": 60},
+                                 {"score": 40}, {}, "General")
+        promptlog.append_feedback(str(e), "s9", "jo")
+        raw = path.read_text(encoding="utf-8")
+        txt = without_prompts(raw)
+        check("English vault + Hungarian UI: daily log is English", not hungarian(txt), hungarian(txt))
+        check("English log has 'Score:' and the general mode as 'General'", "- Score:" in raw and "General" in raw,
+              raw[-400:])
+        check("feedback label in English", "Good answer" in txt)
+        journal.LOG_DIR.mkdir(parents=True, exist_ok=True)
+        (journal.LOG_DIR / "2026-11.jsonl").write_text(json.dumps(
+            {**SESSION, "started": "2026-11-03T10:00:00", "ended": "2026-11-03T10:05:00"}) + "\n",
+            encoding="utf-8")
+        wk = weekly.write(str(e), dt.date(2026, 11, 4)).read_text(encoding="utf-8")
+        check("English vault: weekly summary is English", "## In short" in wk and not hungarian(wk), hungarian(wk))
+        sp = saved.save(str(e), "Write a short summary of the report", 72).read_text(encoding="utf-8")
+        check("English vault: saved prompt frontmatter English",
+              "type: prompt" in sp and "score: 72" in sp and "language: en" in sp and "tipus" not in sp, sp[:200])
+        set_ui("hu")
+        h = new_vault()
+        vault.ensure(str(h))
+        hp = promptlog.append_session(str(h), dict(SESSION), "", "Általános")
+        promptlog.append_feedback(str(h), "s9", "jo")
+        ht = hp.read_text(encoding="utf-8")
+        check("Hungarian vault: daily log unchanged", "Pontszám:" in ht and "Jó válasz" in ht, ht[-300:])
+        hs = saved.save(str(h), "Írj egy rövid összefoglalót", 50).read_text(encoding="utf-8")
+        check("Hungarian vault: saved prompt frontmatter unchanged", "tipus: prompt" in hs and "pontszam: 50" in hs)
+    finally:
+        i18n.set_language("en")
+    from learner import Learner, Stat
+    ln = Learner()
+    ln.edits = {"helyesiras": Stat(accepted=0.5, rejected=9)}
+    ln.questions = {"kozonseg": Stat(accepted=0.2, rejected=8)}
+    pref = ln.preference_text()
+    check("learned habits for the model are English", pref.startswith("### Learned habits")
+          and not hungarian(pref.replace("helyesírás", "")), pref)
+
+
 def main() -> int:
     test_resolution()
     test_folders()
     test_starter_content()
     test_cross_language()
     test_skill_note()
+    test_generated_notes()
     print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
     return 0 if not FAILS else 1
 
