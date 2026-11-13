@@ -36,7 +36,7 @@ def _in_week(t: str, start: dt.date, end: dt.date) -> bool:
 
 def week_path(vault_path: str, day: dt.date) -> Path:
     y, w, _ = day.isocalendar()
-    return vault.ensure(vault_path) / DIR / f"{y}-W{w:02d}.md"
+    return vault.ensure(vault_path) / vault.layout(vault_path).weekly / f"{y}-W{w:02d}.md"
 
 
 def write(vault_path: str, day: dt.date | None = None) -> Path:

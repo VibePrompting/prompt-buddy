@@ -13,10 +13,56 @@ from pathlib import Path
 import config
 from tools_default import DEFAULT_TOOLS_NOTE
 
-FOLDER = "50 Prompt Buddy"
-TOOLS_NOTE = "Skill-ajánló.md"   # a skill-ajánló kulcsszó-jegyzete
-CONTEXT_DIR = "Kontextus"
 CONTEXT_MAX_CHARS = 8000   # ennyi kontextus megy az elemzőnek (költség / késleltetés)
+
+
+@dataclass(frozen=True)
+class Layout:
+    """A vault Prompt Buddy-mappájának nyelve és nevei (mappák, jegyzetek)."""
+    lang: str
+    root: str
+    context: str
+    projects: str
+    modes: str
+    saved: str
+    log: str
+    weekly: str
+    bank: str
+    tools: str
+    about_me: str
+    about_pb: str
+
+
+HU = Layout("hu", "50 Prompt Buddy", "Kontextus", "Projektek", "Módok", "Mentett promptok",
+            "Prompt-napló", "Heti összefoglaló", "Kérdésbank.md", "Skill-ajánló.md", "Rólam.md",
+            "A Prompt Buddyról.md")
+EN = Layout("en", "Prompt Buddy", "Context", "Projects", "Modes", "Saved prompts", "Prompt log",
+            "Weekly summary", "Question bank.md", "Skill suggestions.md", "About me.md",
+            "About Prompt Buddy.md")
+# régi nevek (a magyar elrendezés), csak a meglévő importok miatt
+FOLDER, TOOLS_NOTE, CONTEXT_DIR = HU.root, HU.tools, HU.context
+
+_layouts: dict[str, Layout] = {}
+
+
+def layout(vault_path: str) -> Layout:
+    """Melyik elrendezést használja a vault: a meglévő mappa dönt (a magyar elsőbbséggel, csak
+    mappa számít); ha egyik sincs, a felület nyelve. Útvonalanként gyorsítótárazva."""
+    key = str(vault_path)
+    if key not in _layouts:
+        base = Path(vault_path)
+        if (base / HU.root).is_dir():
+            found = HU
+        elif (base / EN.root).is_dir():
+            found = EN
+        else:
+            found = HU if config.load().get("ui_lang") == "hu" else EN
+        _layouts[key] = found
+    return _layouts[key]
+
+
+def clear_layout_cache() -> None:
+    _layouts.clear()
 
 DEFAULT_ABOUT_ME = """\
 ---
@@ -144,20 +190,27 @@ def author_line() -> str:
 
 
 def root(vault_path: str) -> Path:
-    return Path(vault_path) / FOLDER
+    return Path(vault_path) / layout(vault_path).root
+
+
+def _templates(lang: str) -> dict[str, str]:
+    return {"bank": DEFAULT_BANK, "tools": DEFAULT_TOOLS_NOTE, "about_me": DEFAULT_ABOUT_ME,
+            "about_pb": DEFAULT_ABOUT_PB, "project": DEFAULT_PROJECT_CARD}
 
 
 def ensure(vault_path: str) -> Path:
     """Létrehozza a Prompt Buddy mappát, az alap Kérdésbankot és a kontextuskártyákat
     (meglévő fájlt soha nem ír felül)."""
+    lay = layout(vault_path)
     base = root(vault_path)
-    (base / "Mentett promptok").mkdir(parents=True, exist_ok=True)
-    (base / CONTEXT_DIR / "Projektek").mkdir(parents=True, exist_ok=True)
+    tpl = _templates(lay.lang)
+    (base / lay.saved).mkdir(parents=True, exist_ok=True)
+    (base / lay.context / lay.projects).mkdir(parents=True, exist_ok=True)
     date = time.strftime("%Y-%m-%d")
-    for rel, content in ((Path("Kérdésbank.md"), DEFAULT_BANK),
-                         (Path(TOOLS_NOTE), DEFAULT_TOOLS_NOTE),
-                         (Path(CONTEXT_DIR) / "Rólam.md", DEFAULT_ABOUT_ME),
-                         (Path(CONTEXT_DIR) / "A Prompt Buddyról.md", DEFAULT_ABOUT_PB)):
+    for rel, content in ((Path(lay.bank), tpl["bank"]),
+                         (Path(lay.tools), tpl["tools"]),
+                         (Path(lay.context) / lay.about_me, tpl["about_me"]),
+                         (Path(lay.context) / lay.about_pb, tpl["about_pb"])):
         path = base / rel
         if not path.exists():
             path.write_text(content.replace("{date}", date).replace("{felelos}", author_line()),
@@ -194,13 +247,15 @@ def _safe_name(name: str) -> str:
 
 def project_card(vault_path: str, project: str) -> Path:
     """Az aktív Claude projekthez tartozó kártya útvonala (lehet, hogy még nem létezik)."""
-    return ensure(vault_path) / CONTEXT_DIR / "Projektek" / f"{_safe_name(project)}.md"
+    lay = layout(vault_path)
+    return ensure(vault_path) / lay.context / lay.projects / f"{_safe_name(project)}.md"
 
 
 def create_project_card(vault_path: str, project: str) -> Path:
     path = project_card(vault_path, project)
     if not path.exists():
-        path.write_text(DEFAULT_PROJECT_CARD.replace("{date}", time.strftime("%Y-%m-%d"))
+        path.write_text(_templates(layout(vault_path).lang)["project"]
+                        .replace("{date}", time.strftime("%Y-%m-%d"))
                         .replace("{felelos}", author_line()).replace("{name}", project), encoding="utf-8")
     return path
 
@@ -211,11 +266,11 @@ def load_context(vault_path: str, project: str = "", max_chars: int = CONTEXT_MA
     Az általános kártyák (`Kontextus/*.md`) mindig, a projektkártya (`Kontextus/Projektek/`)
     csak az aktív Claude projekthez. Csak a `50 Prompt Buddy/Kontextus/` mappát olvassa.
     """
-    base = ensure(vault_path) / CONTEXT_DIR
+    base = ensure(vault_path) / layout(vault_path).context
     paths = sorted(base.glob("*.md"))
     if project and (card := project_card(vault_path, project)).exists():
         paths.append(card)
-    parts = [f"### Aktív Claude projekt\n{project}"] if project else []
+    parts = [f"### Active Claude project\n{project}"] if project else []
     for path in paths:
         try:
             body = _card_body(path.read_text(encoding="utf-8"))
@@ -228,7 +283,7 @@ def load_context(vault_path: str, project: str = "", max_chars: int = CONTEXT_MA
 
 
 def load_bank(vault_path: str) -> list[Item]:
-    text = (ensure(vault_path) / "Kérdésbank.md").read_text(encoding="utf-8")
+    text = (ensure(vault_path) / layout(vault_path).bank).read_text(encoding="utf-8")
     items: list[Item] = []
     cur: Item | None = None
     for line in text.splitlines():
@@ -269,7 +324,7 @@ class ToolNote:
 def load_tool_notes(vault_path: str) -> dict[str, ToolNote]:
     """A Skill-ajánló.md bejegyzései azonosító szerint (a Kérdésbank formátumában).
     A hibás vagy ismeretlen sorokat kihagyja, a bejegyzés többi része betöltődik."""
-    text = (ensure(vault_path) / TOOLS_NOTE).read_text(encoding="utf-8")
+    text = (ensure(vault_path) / layout(vault_path).tools).read_text(encoding="utf-8")
     notes: dict[str, ToolNote] = {}
     cur: ToolNote | None = None
     for line in _COMMENT.sub("", text).splitlines():
@@ -315,7 +370,7 @@ def append_tool_notes(vault_path: str, notes: list[ToolNote]) -> None:
         blocks.append("\n".join(lines))
     if not blocks:
         return
-    path = root(vault_path) / TOOLS_NOTE
+    path = root(vault_path) / layout(vault_path).tools
     text = path.read_text(encoding="utf-8")
     sep = "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
     with path.open("a", encoding="utf-8") as f:

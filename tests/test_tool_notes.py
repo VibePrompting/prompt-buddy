@@ -75,6 +75,7 @@ def note_path(tmp: Path) -> Path:
 def test_ensure_creates_note() -> None:
     print("Létrehozás")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
+    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
     vault.ensure(str(tmp))
     p = note_path(tmp)
     check("a jegyzet létrejön", p.exists())
@@ -86,6 +87,7 @@ def test_ensure_creates_note() -> None:
 def test_parse_and_bad_lines() -> None:
     print("Beolvasás")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
+    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
     vault.ensure(str(tmp))
     note_path(tmp).write_text(SAMPLE, encoding="utf-8")
     notes = vault.load_tool_notes(str(tmp))
@@ -106,6 +108,7 @@ def test_parse_and_bad_lines() -> None:
 def test_append() -> None:
     print("Hozzáfűzés")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
+    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
     vault.ensure(str(tmp))
     note_path(tmp).write_text(SAMPLE, encoding="utf-8")
     vault.append_tool_notes(str(tmp), [
@@ -126,6 +129,7 @@ def test_append() -> None:
 def test_default_note_complete() -> None:
     print("Az alapjegyzet teljes")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
+    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
     vault.ensure(str(tmp))
     notes = vault.load_tool_notes(str(tmp))
     want = ([f"superpowers:{s}" for s in SUPERPOWERS] + ["frontend-design:frontend-design"]

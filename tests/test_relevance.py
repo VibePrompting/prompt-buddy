@@ -24,6 +24,7 @@ import config  # noqa: E402
 TMP = Path(tempfile.mkdtemp(prefix="pb_rel_"))
 config.CFG_DIR = TMP / "cfg"
 config.CFG_PATH = config.CFG_DIR / "config.json"
+config.save({**config.load(), "ui_lang": "hu"})   # ezek a tesztek a magyar vault-elrendezést feltételezik
 
 import relevance  # noqa: E402
 

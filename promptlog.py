@@ -26,7 +26,7 @@ def is_private(*texts: str) -> bool:
 
 
 def _day_file(vault_path: str) -> Path:
-    base = vault.ensure(vault_path) / LOG_DIR
+    base = vault.ensure(vault_path) / vault.layout(vault_path).log
     base.mkdir(exist_ok=True)
     day = time.strftime("%Y-%m-%d")
     path = base / f"{day}.md"

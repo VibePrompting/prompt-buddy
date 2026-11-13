@@ -79,7 +79,7 @@ def _methods(body: str) -> list[tuple[str, str]]:
 
 
 def ensure(vault_path: str) -> Path:
-    base = vault.ensure(vault_path) / MODES_DIR
+    base = vault.ensure(vault_path) / vault.layout(vault_path).modes
     base.mkdir(exist_ok=True)
     date = time.strftime("%Y-%m-%d")
     for mid, (title, icon, body) in DEFAULT_MODES.items():

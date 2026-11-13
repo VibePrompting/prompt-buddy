@@ -101,7 +101,8 @@ class PhraseModel:
             pass
         try:
             base = vault.root(vault_path)
-            for sub in ("Mentett promptok", "Prompt-napló", "Módok", "Kontextus"):
+            lay = vault.layout(vault_path)
+            for sub in (lay.saved, lay.log, lay.modes, lay.context):
                 for p in (base / sub).rglob("*.md"):
                     try:
                         texts.append(vault._card_body(p.read_text(encoding="utf-8")))

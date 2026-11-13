@@ -22,7 +22,7 @@ class Saved:
 
 
 def folder(vault_path: str) -> Path:
-    return vault.ensure(vault_path) / "Mentett promptok"
+    return vault.ensure(vault_path) / vault.layout(vault_path).saved
 
 
 def _title(text: str) -> str:
