@@ -12,7 +12,7 @@ from pathlib import Path
 
 import config
 import templates_en
-from tools_default import DEFAULT_TOOLS_NOTE
+from tools_default import DEFAULT_TOOLS_NOTE, default_tools_note
 
 CONTEXT_MAX_CHARS = 8000   # ennyi kontextus megy az elemzőnek (költség / késleltetés)
 
@@ -195,7 +195,7 @@ def root(vault_path: str) -> Path:
 
 def _templates(lang: str) -> dict[str, str]:
     if lang == "en":
-        return {"bank": templates_en.BANK, "tools": DEFAULT_TOOLS_NOTE, "about_me": templates_en.ABOUT_ME,
+        return {"bank": templates_en.BANK, "tools": default_tools_note("en"), "about_me": templates_en.ABOUT_ME,
                 "about_pb": templates_en.ABOUT_PB, "project": templates_en.PROJECT_CARD}
     return {"bank": DEFAULT_BANK, "tools": DEFAULT_TOOLS_NOTE, "about_me": DEFAULT_ABOUT_ME,
             "about_pb": DEFAULT_ABOUT_PB, "project": DEFAULT_PROJECT_CARD}
@@ -318,7 +318,8 @@ def parse_bank(text: str) -> list[Item]:
 
 # -- skill-ajánló kulcsszó-jegyzet -----------------------------------------------------
 _SURFACES = {"claude-code": frozenset({"claude-code"}), "claude-ai": frozenset({"claude-ai"}),
-             "mind": frozenset({"claude-code", "claude-ai"})}
+             "mind": frozenset({"claude-code", "claude-ai"}), "all": frozenset({"claude-code", "claude-ai"})}
+_SOURCE = {"manual": "kézi", "generated": "generált"}   # angol érték -> belső (kanonikus) érték
 
 
 @dataclass
@@ -345,19 +346,19 @@ def load_tool_notes(vault_path: str) -> dict[str, ToolNote]:
         elif cur is not None and line.lstrip().startswith("- ") and ":" in line:
             key, _, value = line.lstrip()[2:].partition(":")
             key, value = key.strip().lower(), value.strip()
-            if key == "típus" and value:
+            if key in ("típus", "type") and value:
                 cur.kind = value.lower()
-            elif key == "felület" and value.lower() in _SURFACES:
+            elif key in ("felület", "surface") and value.lower() in _SURFACES:
                 cur.surfaces = _SURFACES[value.lower()]
             elif key == "mikor":
                 cur.when_hu = value
             elif key == "when":
                 cur.when_en = value
-            elif key == "kulcsszavak":
+            elif key in ("kulcsszavak", "keywords"):
                 cur.keywords = [k.strip().lower() for k in value.split(";") if k.strip()]
-            elif key == "forrás" and value:
-                cur.source = value.lower()
-            elif key == "beépített":
+            elif key in ("forrás", "source") and value:
+                cur.source = _SOURCE.get(value.lower(), value.lower())
+            elif key in ("beépített", "builtin"):
                 cur.builtin = value.lower() in ("igen", "yes", "true")
     return notes
 
@@ -369,16 +370,26 @@ def _surface_value(surfaces: frozenset[str]) -> str:
 def append_tool_notes(vault_path: str, notes: list[ToolNote]) -> None:
     """Új bejegyzések a jegyzet végére; a már szereplő azonosítót kihagyja (soha nem ír felül)."""
     existing = load_tool_notes(vault_path)
+    en = layout(vault_path).lang == "en"
     blocks = []
     for n in notes:
         if n.id in existing:
             continue
         existing[n.id] = n
-        lines = [f"## {n.id}", f"- típus: {n.kind}", f"- felület: {_surface_value(n.surfaces)}"]
-        if n.builtin:
-            lines.append("- beépített: igen")
-        lines += [f"- mikor: {n.when_hu}", f"- when: {n.when_en}",
-                  f"- kulcsszavak: {'; '.join(n.keywords)}", f"- forrás: {n.source}"]
+        surface = _surface_value(n.surfaces)
+        if en:
+            source = next((k for k, v in _SOURCE.items() if v == n.source), n.source)
+            lines = [f"## {n.id}", f"- type: {n.kind}", f"- surface: {'all' if surface == 'mind' else surface}"]
+            if n.builtin:
+                lines.append("- builtin: yes")
+            lines += [f"- mikor: {n.when_hu}", f"- when: {n.when_en}",
+                      f"- keywords: {'; '.join(n.keywords)}", f"- source: {source}"]
+        else:
+            lines = [f"## {n.id}", f"- típus: {n.kind}", f"- felület: {surface}"]
+            if n.builtin:
+                lines.append("- beépített: igen")
+            lines += [f"- mikor: {n.when_hu}", f"- when: {n.when_en}",
+                      f"- kulcsszavak: {'; '.join(n.keywords)}", f"- forrás: {n.source}"]
         blocks.append("\n".join(lines))
     if not blocks:
         return

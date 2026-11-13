@@ -14,8 +14,8 @@ status: aktiv
 ---
 # Skill-ajánló
 
-A Prompt Buddy gépelés közben ezekből ajánl skillt, parancsot vagy agentet (Tab: beilleszt,
-Shift+Tab: elvet). Minden `##` szakasz egy elem; a cím az azonosító, ahogy a Claude Code ismeri.
+A Prompt Buddy gépelés közben ezekből ajánl skillt, parancsot vagy agentet (Ctrl+Space:
+beilleszt, Ctrl+Shift+Space: elvet). Minden `##` szakasz egy elem; a cím az azonosító, ahogy a Claude Code ismeri.
 
 Mezők: `típus` (skill | command | agent), `felület` (claude-code | claude-ai | mind),
 `mikor` / `when` (mikor érdemes használni – ez jelenik meg az ajánlásban), `kulcsszavak`
@@ -405,3 +405,45 @@ Szabadon szerkesztheted; az app a meglévő bejegyzéseket soha nem írja felül
 - kulcsszavak: összetett keresés; derítsd ki; nézz utána; investigate; research; több lépés; figure out
 - forrás: kézi
 """
+
+
+_EN_HEAD = """\
+---
+tags: [prompt-buddy, skill-suggestions]
+created: {date}
+{felelos}aliases: [Skill suggestions, Skill keywords]
+type: guide
+---
+# Skill suggestions
+
+While you type, Prompt Buddy suggests a skill, command or agent from this list (Ctrl+Space:
+insert, Ctrl+Shift+Space: dismiss). Every `##` section is one item; the heading is its id, as
+Claude Code knows it.
+
+Fields: `type` (skill | command | agent), `surface` (claude-code | claude-ai | all),
+`when` / `mikor` (when it is worth using, in English / Hungarian – shown with the suggestion),
+`keywords` (separated by semicolons, English and Hungarian; a phrase matches when all its words are
+in the prompt), `builtin: yes` (part of Claude Code, not installed separately),
+`source` (manual | generated – generated ones were written by the auto keywords; feel free to edit).
+Edit freely; the app never overwrites existing entries, it only appends new ones at the end.
+"""
+
+# magyar mezőnév-sor eleje -> angol (a "mikor" és a "when" sor marad)
+_EN_KEYS = (("- típus:", "- type:"), ("- felület: mind", "- surface: all"), ("- felület:", "- surface:"),
+            ("- kulcsszavak:", "- keywords:"), ("- forrás: kézi", "- source: manual"),
+            ("- forrás: generált", "- source: generated"), ("- beépített: igen", "- builtin: yes"))
+
+
+def default_tools_note(lang: str) -> str:
+    """Az alapjegyzet a vault nyelvén: angolul angol fejléc és mezőnevek, ugyanazok a bejegyzések."""
+    if lang != "en":
+        return DEFAULT_TOOLS_NOTE
+    entries = DEFAULT_TOOLS_NOTE[DEFAULT_TOOLS_NOTE.index("\n## "):]
+    lines = []
+    for ln in entries.split("\n"):
+        for hu, en in _EN_KEYS:
+            if ln.startswith(hu):
+                ln = en + ln[len(hu):]
+                break
+        lines.append(ln)
+    return _EN_HEAD.rstrip("\n") + "\n" + "\n".join(lines)

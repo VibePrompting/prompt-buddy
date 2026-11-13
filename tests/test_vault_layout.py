@@ -201,11 +201,47 @@ def test_cross_language() -> None:
         i18n.set_language("en")
 
 
+def test_skill_note() -> None:
+    print("Skill note")
+    import tools_default
+    set_ui("en")
+    e = new_vault()
+    vault.ensure(str(e))
+    set_ui("hu")
+    h = new_vault()
+    vault.ensure(str(h))
+    en_txt = (vault.root(str(e)) / vault.EN.tools).read_text(encoding="utf-8")
+    check("English skill note uses English keys",
+          "- type:" in en_txt and "- surface:" in en_txt and "- keywords:" in en_txt
+          and "- típus:" not in en_txt and "- felület:" not in en_txt and "- forrás:" not in en_txt)
+    check("English skill note keeps both mikor and when", "- mikor:" in en_txt and "- when:" in en_txt)
+    intro = en_txt.split("\n## ", 1)[0]
+    check("English skill note intro is English", not hungarian(intro), hungarian(intro))
+    check("skill note intro names Ctrl+Space (both languages)",
+          "Ctrl+Space" in intro and "Ctrl+Space" in tools_default.default_tools_note("hu").split("\n## ", 1)[0])
+    en_notes, hu_notes = vault.load_tool_notes(str(e)), vault.load_tool_notes(str(h))
+    check("English note parses to the same ToolNote values as the Hungarian",
+          en_notes == hu_notes, str(set(en_notes) ^ set(hu_notes)))
+    vault.append_tool_notes(str(e), [vault.ToolNote(id="x:new", kind="skill", when_hu="Mindig.",
+                                                    when_en="Always.", keywords=["a", "b"], source="generált")])
+    tail = (vault.root(str(e)) / vault.EN.tools).read_text(encoding="utf-8").split("## x:new", 1)[1]
+    check("appending in an English vault uses English keys",
+          "- type: skill" in tail and "- source: generated" in tail and "- forrás" not in tail, tail)
+    check("appended entry reads back as generált", vault.load_tool_notes(str(e))["x:new"].source == "generált")
+    (vault.root(str(e)) / vault.EN.tools).write_text(
+        "## y:old\n- típus: command\n- felület: mind\n- beépített: igen\n- kulcsszavak: k\n- forrás: kézi\n",
+        encoding="utf-8")
+    n = vault.load_tool_notes(str(e))["y:old"]
+    check("Hungarian keys in an English vault still parse",
+          n.kind == "command" and n.builtin and n.surfaces == frozenset({"claude-code", "claude-ai"}))
+
+
 def main() -> int:
     test_resolution()
     test_folders()
     test_starter_content()
     test_cross_language()
+    test_skill_note()
     print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
     return 0 if not FAILS else 1
 
