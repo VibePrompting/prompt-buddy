@@ -135,6 +135,12 @@ def test_rubric_and_prompts() -> None:
     check("keywords prompt still asks for a Hungarian 'mikor'",
           "mikor" in analyzer.KEYWORDS_SYSTEM and "Hungarian" in analyzer.KEYWORDS_SYSTEM)
     check("completer asks to repeat the LAST WORD", "LAST WORD" in completer.COMPLETE_SYSTEM)
+    # measured 2026-11-13: these were the judge's reasons where the old Hungarian prompt won
+    q = analyzer.QUESTIONS_SYSTEM
+    check("questions: never ask what the prompt already states", "already states" in q)
+    check("questions: every option a real answer, no single or filler option",
+          "never a single option" in q and "filler" in q)
+    check("questions: written to the user, not in Claude's voice", "never in Claude's voice" in q)
 
 
 def main() -> int:

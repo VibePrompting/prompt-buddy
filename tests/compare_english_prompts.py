@@ -183,6 +183,7 @@ def main() -> int:
     ap.add_argument("--real", type=int, default=10)
     ap.add_argument("--budget", type=float, default=2.0)
     ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--only", choices=("questions",), help="measure only this call type (cheaper re-run)")
     args = ap.parse_args()
     old = load_old()
     if args.dry:
@@ -206,10 +207,12 @@ def main() -> int:
         mode = mode_text.get(p.get("mode", "altalanos"), "")
         row = {"id": p["id"], "lang": language, "chars": len(text)}
         for tag, a in versions.items():
-            res, err, calls = run(lambda: a.score(text, cfg, mode, language=language))
-            row[f"s_{tag}"], row[f"s_{tag}_err"], row[f"s_{tag}_calls"] = (res or {}).get("scores"), err, calls
             res, err, calls = run(lambda: a.questions(text, bank, cfg, [], ctx, mode, language))
             row[f"q_{tag}"], row[f"q_{tag}_err"], row[f"q_{tag}_calls"] = (res or {}).get("questions"), err, calls
+            if args.only:
+                continue
+            res, err, calls = run(lambda: a.score(text, cfg, mode, language=language))
+            row[f"s_{tag}"], row[f"s_{tag}_err"], row[f"s_{tag}_calls"] = (res or {}).get("scores"), err, calls
             res, err, calls = run(lambda: a.autofix(text, 2, cfg, ctx, mode, language))
             row[f"f_{tag}"], row[f"f_{tag}_err"], row[f"f_{tag}_calls"] = res, err, calls
             if n <= REWRITE_N:
@@ -228,10 +231,11 @@ def main() -> int:
         print(f"{n:2}/{len(items)} {p['id']:4} {language:5} questions: {row.get('q_judge', {}).get('winner', '-'):4} "
               f"fixes: {row.get('f_judge', {}).get('winner', '-'):4} rewrite: {row.get('r_judge', {}).get('winner', '-'):4} "
               f"spent {spent_since(start):.3f} USD", flush=True)
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.with_suffix(".json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    out = OUT.with_name(OUT.name + (f"_{args.only}" if args.only else ""))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.with_suffix(".json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     report = summarize(rows, start)
-    OUT.with_suffix(".md").write_text(report, encoding="utf-8")
+    out.with_suffix(".md").write_text(report, encoding="utf-8")
     print("\n" + report)
     return 0
 
@@ -240,9 +244,10 @@ def summarize(rows: list[dict], start: str) -> str:
     lines = [f"# Old vs new system prompts ({time.strftime('%Y-%m-%d %H:%M')} local time, {len(rows)} prompts, "
              f"{spent_since(start):.2f} USD)", ""]
     first_new_fix = next((c for r in rows for c in r.get("f_new_calls", [])), None)
-    lines.append(f"- new fix request writes the prompt cache: "
-                 f"{'yes' if first_new_fix and (first_new_fix['cache_write'] or first_new_fix['cache_read']) else 'NO'}"
-                 f" ({first_new_fix})")
+    if first_new_fix:
+        lines.append(f"- new fix request writes the prompt cache: "
+                     f"{'yes' if first_new_fix and (first_new_fix['cache_write'] or first_new_fix['cache_read']) else 'NO'}"
+                     f" ({first_new_fix})")
     for language in ("hu", "en", "mixed", "all"):
         rs = [r for r in rows if language == "all" or r["lang"] == language]
         if not rs:

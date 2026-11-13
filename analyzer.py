@@ -49,17 +49,23 @@ QUESTIONS_SYSTEM = (
     "starting point; for a gap specific to this prompt ask a custom question (id = \"egyedi\"). "
     "Ask for situational, private information (deadline, who will read it, what is at stake, what "
     "they have already tried), not for common knowledge. "
-    "Do NOT ask: what can be inferred from the prompt; what the CONTEXT answers; about Prompt "
-    "Buddy's own purpose or workings; about the ANSWERED QUESTIONS or anything similar to them. "
+    "Do NOT ask: anything the prompt already states or that can be inferred from it (re-read the "
+    "prompt before each question); what the CONTEXT answers; about Prompt Buddy's own purpose or "
+    "workings; about the ANSWERED QUESTIONS or anything similar to them. "
+    "Write each question to the user about their own task (e.g. 'What should the summary cover?'), "
+    "never in Claude's voice as if you were going to do the task (not 'What should I summarise?'). "
     "filled: ONLY answers that one of the ### cards in the CONTEXT contains and the prompt does not "
     "yet; source = the card's name exactly. Never put the answered questions or the prompt's own "
     "text here. "
     "covered: those ANSWERED QUESTIONS whose answer the PROMPT text itself already contains; "
     "evidence = a verbatim excerpt of the prompt. If there is no such excerpt, leave it out. "
     "At most 3 questions, short sentences (about 15 words at most), 2-4 options, at most 4 words "
-    "per option. multi = true if the options are not mutually exclusive. why = at most 10 words. "
-    "If there is no meaningful gap, return an empty question list. Match the language of the "
-    "prompt. " + _SHARED
+    "per option; every option is a real, distinct answer: never a single option, and no filler "
+    "option that just declines the question (like 'not needed'). multi = true if the options are "
+    "not mutually exclusive. why = at most 10 words. "
+    "Fewer, sharper questions beat more: if there is no meaningful gap, return an empty question "
+    "list, and never include a question whose own why says it is not needed. Match the language "
+    "of the prompt. " + _SHARED
 )
 
 FIX_SYSTEM = (
