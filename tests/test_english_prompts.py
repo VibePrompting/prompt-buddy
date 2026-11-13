@@ -120,6 +120,12 @@ def test_instruction() -> None:
     hu = lang.instruction("hu")
     check("instruction(hu) asks for Hungarian output", "PROMPT LANGUAGE: Hungarian" in hu and "in Hungarian" in hu, hu)
     check("instruction(en) asks for English output", "in English" in lang.instruction("en"), lang.instruction("en"))
+    # vault content (mode, question bank, context) may be in another language: English output anyway
+    check("instruction(en) holds even if MODE/CONTEXT text is in another language",
+          "even if" in lang.instruction("en") and "MODE" in lang.instruction("en")
+          and "CONTEXT" in lang.instruction("en"), lang.instruction("en"))
+    check("answer sentence is an imperative instruction, not 'instructive'",
+          "imperative" in analyzer.ANSWER_SYSTEM and "instructive" not in analyzer.ANSWER_SYSTEM)
     check("instruction(mixed) keeps the majority language", "majority language" in lang.instruction("mixed"),
           lang.instruction("mixed"))
     check("instruction('') uses the prompt's own language", "the prompt's own language" in lang.instruction(""),

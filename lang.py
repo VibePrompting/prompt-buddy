@@ -62,7 +62,8 @@ def instruction(code: str) -> str:
         return ("PROMPT LANGUAGE: Hungarian. Write every output (question, option, suggestion, rewrite) "
                 "in Hungarian, even though these instructions are in English.")
     if code == "en":
-        return "PROMPT LANGUAGE: English. Write every output (question, option, suggestion, rewrite) in English."
+        return ("PROMPT LANGUAGE: English. Write every output (question, option, suggestion, rewrite) "
+                "in English, even if the MODE, CONTEXT or QUESTION BANK text is in another language.")
     if code == "mixed":
         return ("PROMPT LANGUAGE: mixed (Hungarian and English). Write the output in the prompt's "
                 "majority language; keep English technical terms in their original form.")

@@ -100,7 +100,8 @@ REWRITE_SYSTEM = (
 
 ANSWER_SYSTEM = (
     "The user is writing a prompt and answered a clarifying question. Turn the answer into ONE "
-    "short, instructive sentence that can be added at the end of the prompt. Do not add anything "
+    "short imperative sentence (an instruction to Claude) that can be added at the end of the "
+    "prompt. Do not add anything "
     "beyond the answer. Return only the sentence, without explanation or quotation marks. " + _SHARED
 )
 ANSWER_MAX_TOKENS = 120
