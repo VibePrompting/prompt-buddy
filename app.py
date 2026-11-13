@@ -366,7 +366,7 @@ class SettingsDialog(QDialog):
         self.glow.addItem(t("off"), False)
         self.glow.setCurrentIndex(0 if cfg.get("edge_glow", True) else 1)
         self.vault_log = QComboBox()
-        self.vault_log.addItem(t("s_vault_log_on"), True)
+        self.vault_log.addItem(t("s_vault_log_on", **vault.ui_names(cfg["vault_path"])), True)
         self.vault_log.addItem(t("off"), False)
         self.vault_log.setCurrentIndex(0 if cfg.get("vault_log", True) else 1)
         self.vault_log.setToolTip(t("s_vault_log_tip"))
@@ -388,12 +388,12 @@ class SettingsDialog(QDialog):
         self.recommend.addItem(t("on"), True)
         self.recommend.addItem(t("off"), False)
         self.recommend.setCurrentIndex(0 if cfg.get("recommend_tools", True) else 1)
-        self.recommend.setToolTip(t("s_recommend_tip"))
+        self.recommend.setToolTip(t("s_recommend_tip", **vault.ui_names(cfg["vault_path"])))
         self.auto_keywords = QComboBox()
         self.auto_keywords.addItem(t("on"), True)
         self.auto_keywords.addItem(t("off"), False)
         self.auto_keywords.setCurrentIndex(0 if cfg.get("recommend_auto_keywords", False) else 1)
-        self.auto_keywords.setToolTip(t("s_auto_keywords_tip"))
+        self.auto_keywords.setToolTip(t("s_auto_keywords_tip", **vault.ui_names(cfg["vault_path"])))
         # pontozás szolgáltatója: Haiku 4.5 (bevált) vagy Jev (TypeSafe, ~150 ms) vagy mindkettő
         self.provider = QComboBox()
         self.provider.addItem(t("s_prov_haiku"), "haiku")
@@ -983,7 +983,7 @@ class InputPanel(QWidget):
         self.rewrite_btn.setText(t("rewrite"))
         self.rewrite_btn.setToolTip(t("rewrite_tip"))
         self.save_btn.setText(t("save"))
-        self.save_btn.setToolTip(t("save_tip"))
+        self.save_btn.setToolTip(t("save_tip", **vault.ui_names(self.cfg["vault_path"])))
         self.tab_help.setText(t("tab_help"))
         self.tab_saved.setText(t("tab_saved"))
         self.tab_saved.setToolTip(t("tab_saved_tip"))
@@ -2665,7 +2665,7 @@ class Controller:
     def _saved(self, path) -> None:
         def open_in_obsidian() -> None:
             QDesktopServices.openUrl(QUrl("obsidian://open?path=" + urllib.parse.quote(str(path))))
-        self.toast.notify("Prompt Buddy", t("toast_saved", name=path.stem),
+        self.toast.notify("Prompt Buddy", t("toast_saved", name=path.stem, saved=path.parent.name),
                           t("open_obsidian"), open_in_obsidian)
 
     def _hide_all(self) -> None:

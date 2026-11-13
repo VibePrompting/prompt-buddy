@@ -76,7 +76,7 @@ debugging skill when you chase a bug).
 - **Ctrl+Space** inserts it. In Claude Code it goes at the start of the prompt as `/id`; in claude.ai
   and the desktop app it is inserted as a request sentence (for example "Use the docx skill.").
 - **Ctrl+Shift+Space** dismisses it. A dismissed item is not suggested again for that prompt.
-- It runs locally, with **no API cost**. The keywords live in your vault, in the `Skill-ajánló.md`
+- It runs locally, with **no API cost**. The keywords live in your vault, in the `Skill suggestions.md`
   note, and you can edit them.
 - Optional: for a newly installed skill, Claude Haiku 5.5 writes the keywords automatically
   (about $0.001 per item).
@@ -100,12 +100,12 @@ Modes tailored to the task, each with its own questioning and fixing rules:
 | 🔁 Loop engineer | long, repeating agent tasks |
 | General | everything else |
 
-Modes are editable notes in your vault (`Módok/` folder), and Prompt Buddy re-reads them every time
+Modes are editable notes in your vault (`Modes/` folder), and Prompt Buddy re-reads them every time
 it uses them. It remembers the mode you last used on each surface.
 
 ### Context cards
-Notes in the vault's `Kontextus/` folder ("Rólam" = about me, "A Prompt Buddyról" = about Prompt
-Buddy, and one card per project) are passed to the model, so questions and suggestions fit you and
+Notes in the vault's `Context/` folder ("About me", "About Prompt Buddy", and one card per
+project) are passed to the model, so questions and suggestions fit you and
 your project. In the Claude desktop app Prompt Buddy detects the active project and uses its card.
 
 ### Saved prompts
@@ -116,9 +116,9 @@ The **Saved** tab lists all your earlier prompts. Prompt Buddy recommends the mo
 - Every session goes to a local log (`%APPDATA%\PromptBuddy\naplo\`).
 - After you send a prompt, the panel asks how Claude's answer was (good / so-so / I had to ask again).
 - Prompt Buddy learns from the log: suggestion types you often reject are shown less often.
-- Optionally, every prompt is also written to a daily note in your vault (`Prompt-napló/`). Prompts
+- Optionally, every prompt is also written to a daily note in your vault (`Prompt log/`). Prompts
   tagged **#private** (or **#privát**) are never written there.
-- A weekly summary is written to the vault (`Heti összefoglaló/`); you can also request it from the
+- A weekly summary is written to the vault (`Weekly summary/`); you can also request it from the
   tray menu.
 
 ### Cost log
@@ -136,7 +136,7 @@ The interface is in English or Hungarian. Questions, suggestions and rewrites al
 
 ### Offline mode
 Prompt Buddy also works without an API key: questions then come from the keywords in the vault's
-`Kérdésbank.md` note (question bank), and predictive text uses your local vocabulary. Skill
+`Question bank.md` note, and predictive text uses your local vocabulary. Skill
 suggestions work offline too.
 
 ---
@@ -191,7 +191,7 @@ not start a second copy.
 1. After start, the Prompt Buddy icon appears in the system tray (next to the clock).
 2. Right-click it → **Settings**.
 3. Enter your **Anthropic API key**. It is stored in the Windows Credential Manager, never in a file.
-4. Choose your **Obsidian vault folder**. Prompt Buddy creates a `50 Prompt Buddy` folder in it with
+4. Choose your **Obsidian vault folder**. Prompt Buddy creates a `Prompt Buddy` folder in it with
    the starter notes; it never overwrites an existing file.
 5. Pick the interface language, the theme and the other options, then click **Save**.
 
@@ -242,7 +242,7 @@ In the ⚙ window (or in `config.json`):
 | Anthropic API key | – | – | stored in Windows Credential Manager |
 | Scoring provider | `score_provider` | `haiku` | `haiku`, `jev` (falls back to Haiku on error) or `osszevetes` (comparison: Haiku is shown, Jev is only logged) |
 | TypeSafe (Jev) API key | – | – | stored in Windows Credential Manager |
-| Obsidian vault folder | `vault_path` | `Documents\ObsidianVault` | the `50 Prompt Buddy` folder is created here |
+| Obsidian vault folder | `vault_path` | `Documents\ObsidianVault` | the `Prompt Buddy` folder is created here |
 | Author | `author` | empty | the `felelos:` (author) line in vault notes; omitted when empty (only in `config.json`) |
 | Interface language | `ui_lang` | `en` | `en` or `hu` |
 | Appearance | `panel_theme` | `dawn_glass` | one of the seven themes |
@@ -260,18 +260,21 @@ In the ⚙ window (or in `config.json`):
 
 ## The Obsidian vault folder
 
-Prompt Buddy reads and writes **only** the vault's `50 Prompt Buddy/` folder. The folder and note
-names are currently in Hungarian:
+Prompt Buddy reads and writes **only** its own folder in the vault. A new vault gets it in the
+interface language: `Prompt Buddy/` with English names and English starter notes, or
+`50 Prompt Buddy/` with Hungarian names if the interface is Hungarian. An existing folder is always
+kept as it is (if both exist, the Hungarian one is used); nothing is renamed or overwritten. Notes
+may use English or Hungarian field names; both are understood.
 
-| Note or folder | Contents |
-|---|---|
-| `Kérdésbank.md` | question bank for offline mode, with keywords |
-| `Skill-ajánló.md` | keywords for the skill / command suggestions, editable |
-| `Kontextus/` | context cards: "Rólam" (about me), "A Prompt Buddyról" (about Prompt Buddy), `Projektek/` (projects) |
-| `Módok/` | editable notes for the modes |
-| `Mentett promptok/` | saved prompts |
-| `Prompt-napló/` | daily prompt log (if enabled) |
-| `Heti összefoglaló/` | weekly summaries |
+| English vault | Hungarian vault | Contents |
+|---|---|---|
+| `Question bank.md` | `Kérdésbank.md` | question bank for offline mode, with keywords |
+| `Skill suggestions.md` | `Skill-ajánló.md` | keywords for the skill / command suggestions, editable |
+| `Context/` | `Kontextus/` | context cards ("About me", "About Prompt Buddy") and `Projects/` |
+| `Modes/` | `Módok/` | editable notes for the modes |
+| `Saved prompts/` | `Mentett promptok/` | saved prompts |
+| `Prompt log/` | `Prompt-napló/` | daily prompt log (if enabled) |
+| `Weekly summary/` | `Heti összefoglaló/` | weekly summaries |
 
 ## Data handling and cost
 
@@ -307,8 +310,7 @@ window and can cost money. They are not part of the automatic test suite.
 
 - Windows only; tested on Python 3.14 only.
 - Using it with claude.ai in a browser is less tested than the desktop app and VS Code.
-- Some parts are still Hungarian: the starter notes Prompt Buddy creates in your vault, code
-  comments, and test output.
+- Some parts are still Hungarian: code comments and test output.
 - Sending goes through the clipboard (Ctrl+A, Ctrl+V, Enter). Text on the clipboard is restored
   afterwards; an image on the clipboard is not.
 - If you put an invalid value into `config.json` by hand (for example `"fix_level": "x"`), Prompt

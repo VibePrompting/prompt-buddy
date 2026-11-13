@@ -260,7 +260,11 @@ A ⚙ ablakban (vagy a `config.json` fájlban):
 
 ## Az Obsidian-vault mappa
 
-A program **csak** a vault `50 Prompt Buddy/` mappáját olvassa és írja:
+A program **csak** a saját mappáját olvassa és írja a vaultban. Új vaultban ez a felület nyelvén
+jön létre: magyar felületnél `50 Prompt Buddy/` magyar nevekkel és magyar kezdő jegyzetekkel,
+angol felületnél `Prompt Buddy/` angol nevekkel. Meglévő mappát mindig változatlanul használ
+(ha mindkettő létezik, a magyart); semmit nem nevez át és nem ír felül. A jegyzetekben magyar és
+angol mezőnevek is használhatók. A magyar elrendezés:
 
 | Jegyzet vagy mappa | Tartalom |
 |---|---|

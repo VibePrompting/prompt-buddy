@@ -65,6 +65,12 @@ def layout(vault_path: str) -> Layout:
 def clear_layout_cache() -> None:
     _layouts.clear()
 
+
+def ui_names(vault_path: str) -> dict[str, str]:
+    """A felületen megnevezett vault-mappák és -jegyzetek a vault saját nyelvén (i18n formázáshoz)."""
+    lay = layout(vault_path)
+    return {"log": lay.log, "saved": lay.saved, "tools": lay.tools.removesuffix(".md")}
+
 DEFAULT_ABOUT_ME = """\
 ---
 tags: [prompt-buddy, kontextus]

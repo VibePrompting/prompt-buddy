@@ -141,8 +141,8 @@ _S: dict[str, tuple[str, str]] = {
     "rewrite_tip": ("Teljes átírás a válaszaid és a mód alapján, diff nézettel",
                     "Full rewrite based on your answers and the mode, with a diff view"),
     "save": ("Mentés", "Save"),
-    "save_tip": ("Mentés a vault Mentett promptok mappájába",
-                 "Save to the vault's Saved prompts folder"),
+    "save_tip": ("Mentés a vault {saved} mappájába",
+                 "Save to the vault's {saved} folder"),
     "tab_help": ("Segéd", "Assist"),
     "tab_saved": ("Mentett", "Saved"),
     "tab_saved_tip": ("Mentett és korábbi promptok (automatikusan, mentés nélkül is)",
@@ -224,7 +224,7 @@ _S: dict[str, tuple[str, str]] = {
     "saved_none_related": ("Egyik korábbi prompt sem kapcsolódik ehhez a prompthoz; a keresővel "
                            "mindegyik elérhető.",
                            "None of the previous prompts relate to this prompt; search to see all of them."),
-    "toast_saved": ("Mentve a Mentett promptok mappába:\n{name}", "Saved to the Saved prompts folder:\n{name}"),
+    "toast_saved": ("Mentve a {saved} mappába:\n{name}", "Saved to the {saved} folder:\n{name}"),
     "open_obsidian": ("Megnyitás az Obsidianban", "Open in Obsidian"),
     # -- irányított kártya -----------------------------------------------------------
     "g_score": ("Pontszám", "Score"),
@@ -249,9 +249,9 @@ _S: dict[str, tuple[str, str]] = {
     "settings_title": ("Prompt Buddy – beállítások", "Prompt Buddy – settings"),
     "ui_lang": ("Nyelv / Language", "Nyelv / Language"),
     "ui_lang_tip": ("A felület nyelve. A kérdések, javaslatok és az átírás nyelve a prompt "
-                    "nyelvét követi; a vaultba írt napló magyar marad.",
+                    "nyelvét követi; a vault jegyzetei azon a nyelven maradnak, amelyen a vault készült.",
                     "Interface language. Questions, suggestions and the rewrite follow the "
-                    "prompt's language; the vault log stays Hungarian."),
+                    "prompt's language; the vault notes stay in the language the vault was created in."),
     "s_mode": ("Mód", "Mode"),
     "s_mode_api": ("Claude API (Haiku elemzés, Sonnet újraírás)", "Claude API (Haiku analysis, Sonnet rewrite)"),
     "s_mode_offline": ("Offline (Kérdésbank-kulcsszavak, AI nélkül)", "Offline (question bank keywords, no AI)"),
@@ -291,7 +291,7 @@ _S: dict[str, tuple[str, str]] = {
     "theme_classic": ("Eredeti kék", "Original blue"),
     "s_glow": ("Üvegperem a Claude körül", "Glass edge around Claude"),
     "s_vault_log": ("Prompt-napló a vaultba", "Prompt log to the vault"),
-    "s_vault_log_on": ("Be (minden prompt a Prompt-napló mappába)", "On (every prompt to the Prompt-napló folder)"),
+    "s_vault_log_on": ("Be (minden prompt a {log} mappába)", "On (every prompt to the {log} folder)"),
     "s_vault_log_tip": ("A #privát (vagy #private) jelölésű prompt akkor sem kerül a vaultba.",
                         "Prompts tagged #private (or #privát) never go to the vault."),
     "s_complete": ("Prediktív szöveg (Tab)", "Predictive text (Tab)"),
@@ -309,15 +309,15 @@ _S: dict[str, tuple[str, str]] = {
     "s_recommend": ("Skill-ajánló", "Skill suggestions"),
     "s_recommend_tip": ("Gépelés közben ajánl egy illő skillt, agentet vagy parancsot a telepítettek "
                         "közül (helyben, API-költség nélkül). Ctrl+Space: beilleszt, Ctrl+Shift+Space: elvet. "
-                        "A kulcsszavak a vault Skill-ajánló jegyzetében szerkeszthetők.",
+                        "A kulcsszavak a vault {tools} jegyzetében szerkeszthetők.",
                         "While you type, suggests a matching installed skill, agent or command "
                         "(locally, no API cost). Ctrl+Space inserts, Ctrl+Shift+Space dismisses. Keywords are "
-                        "editable in the skill note in your vault's Prompt Buddy folder."),
+                        "editable in the {tools} note in your vault."),
     "s_auto_keywords": ("Automatikus kulcsszavak új skillekhez", "Auto keywords for new skills"),
-    "s_auto_keywords_tip": ("Ha új skill jelenik meg, amelyik még nincs a Skill-ajánló jegyzetben, "
+    "s_auto_keywords_tip": ("Ha új skill jelenik meg, amelyik még nincs a {tools} jegyzetben, "
                             "induláskor egyszer a Claude Haiku 5.5-öt hívja (kb. 0,001 $ elemenként), "
                             "és a kulcsszavakat a jegyzet végére írja. Gépelés közben nem hív API-t.",
-                            "When a new skill appears that is not yet in the skill note, Prompt Buddy "
+                            "When a new skill appears that is not yet in the {tools} note, Prompt Buddy "
                             "calls Claude Haiku 5.5 once at startup (about $0.001 per item) and appends "
                             "its keywords to the note. No API calls while you type."),
     "rec_line": ("💡 {label} – {why}   ·   Ctrl+Space: beilleszt · Ctrl+Shift+Space: elvet",

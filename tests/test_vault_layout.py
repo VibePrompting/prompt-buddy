@@ -295,7 +295,30 @@ def test_generated_notes() -> None:
           and not hungarian(pref.replace("helyesírás", "")), pref)
 
 
+def test_settings_names() -> None:
+    print("Settings name the real vault folders")
+    from PySide6.QtWidgets import QApplication
+    import app
+    import i18n
+    QApplication.instance() or QApplication([])
+    set_ui("en")
+    e, h = new_vault(), new_vault(HU_ROOT)
+    for v, log, tools, saved_dir, name in ((e, "Prompt log", "Skill suggestions", "Saved prompts", "English"),
+                                           (h, "Prompt-napló", "Skill-ajánló", "Mentett promptok", "Hungarian")):
+        cfg = {**config.load(), "vault_path": str(v)}
+        dlg = app.SettingsDialog(cfg)
+        texts = " ".join([dlg.vault_log.itemText(i) for i in range(dlg.vault_log.count())]
+                         + [dlg.recommend.toolTip(), dlg.auto_keywords.toolTip()])
+        check(f"{name} vault: settings name '{log}' and '{tools}'", log in texts and tools in texts, texts[:300])
+        tip = i18n.t("save_tip", **vault.ui_names(str(v)))
+        check(f"{name} vault: save tooltip names '{saved_dir}'", saved_dir in tip, tip)
+        dlg.close()
+    check("language tooltip no longer says the vault log stays Hungarian",
+          "stays Hungarian" not in i18n.t("ui_lang_tip"), i18n.t("ui_lang_tip"))
+
+
 def main() -> int:
+    test_settings_names()
     test_resolution()
     test_folders()
     test_starter_content()
