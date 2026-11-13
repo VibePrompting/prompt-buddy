@@ -106,7 +106,7 @@ def write(vault_path: str, day: dt.date | None = None) -> Path:
     for kind, name, a, r, m in learner.summary_rows("en" if en else "hu"):
         mark = t["less"] if a + r >= 3 and m < 0.35 else ""
         lines.append(f"| {kind} | {name} | {a:.1f} | {r:.1f} | {m:.0%}{mark} |")
-    lines += ["", t["how"], t["how1"], t["how2"]]
+    lines += ["", t["how"], t["how1"] + t["how2"]]
     path = week_path(vault_path, start)
     path.parent.mkdir(exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")

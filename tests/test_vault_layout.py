@@ -317,7 +317,52 @@ def test_settings_names() -> None:
           "stays Hungarian" not in i18n.t("ui_lang_tip"), i18n.t("ui_lang_tip"))
 
 
+def tree(p: Path) -> list[str]:
+    return sorted(str(x.relative_to(p)) + ("/" if x.is_dir() else f" {x.stat().st_size}") for x in p.rglob("*"))
+
+
+def test_review_fixes() -> None:
+    print("Final review fixes")
+    set_ui("en")
+    p = new_vault()
+    check("neither root yet -> English for now", vault.layout(str(p)).lang == "en")
+    (p / HU_ROOT).mkdir()
+    check("the Hungarian root appearing later is picked up (no stale cache)", vault.layout(str(p)).lang == "hu")
+    vault.ensure(str(p))
+    check("and no English root is created next to it", roots(p) == (True, False), str(roots(p)))
+
+    p = new_vault(HU_ROOT, EN_ROOT)
+    (p / EN_ROOT / "Kérdésbank.md").write_text("## régi\n- kérdés: Régi?\n", encoding="utf-8")
+    (p / EN_ROOT / "Mentett promptok").mkdir()
+    (p / EN_ROOT / "Mentett promptok" / "régi.md").write_text("régi", encoding="utf-8")
+    before = tree(p / EN_ROOT)
+    v = str(p)
+    vault.ensure(v)
+    modes.ensure(v)
+    vault.load_bank(v)
+    vault.load_tool_notes(v)
+    vault.append_tool_notes(v, [vault.ToolNote(id="x:y", when_hu="M.", when_en="W.", keywords=["k"])])
+    vault.create_project_card(v, "Proj")
+    vault.load_context(v, "Proj")
+    saved.save(v, "Írj egy összefoglalót a jelentésről", 60)
+    promptlog.append_session(v, dict(SESSION), "", "Általános")
+    promptlog.append_feedback(v, "s9", "jo")
+    weekly.write(v, dt.date(2026, 11, 4))
+    check("both roots: every write goes to the Hungarian folder, the old English folder is untouched",
+          tree(p / EN_ROOT) == before and sorted(x.name for x in p.iterdir()) == [HU_ROOT, EN_ROOT],
+          str(sorted(x.name for x in p.iterdir())))
+    wk = weekly.write(v, dt.date(2026, 11, 4)).read_text(encoding="utf-8")
+    check("Hungarian weekly closing note is one quoted line",
+          "felajánlja, hogy észrevegye" in wk and not any(ln.startswith(" hogy") for ln in wk.splitlines()),
+          wk[-300:])
+    set_ui("en")
+    e = new_vault()
+    wke = weekly.write(str(e), dt.date(2026, 11, 4)).read_text(encoding="utf-8")
+    check("English weekly closing note is one quoted line", "now and then, so it notices" in wke, wke[-300:])
+
+
 def main() -> int:
+    test_review_fixes()
     test_settings_names()
     test_resolution()
     test_folders()

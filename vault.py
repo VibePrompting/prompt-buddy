@@ -48,18 +48,20 @@ _layouts: dict[str, Layout] = {}
 
 def layout(vault_path: str) -> Layout:
     """Melyik elrendezést használja a vault: a meglévő mappa dönt (a magyar elsőbbséggel, csak
-    mappa számít); ha egyik sincs, a felület nyelve. Útvonalanként gyorsítótárazva."""
+    mappa számít); ha egyik sincs, a felület nyelve. Csak a lemezen talált választ jegyzi meg:
+    ha a mappa később jelenik meg (pl. a szinkron még nem kész), azt veszi észre."""
     key = str(vault_path)
-    if key not in _layouts:
-        base = Path(vault_path)
-        if (base / HU.root).is_dir():
-            found = HU
-        elif (base / EN.root).is_dir():
-            found = EN
-        else:
-            found = HU if config.load().get("ui_lang") == "hu" else EN
-        _layouts[key] = found
-    return _layouts[key]
+    if key in _layouts:
+        return _layouts[key]
+    base = Path(vault_path)
+    if (base / HU.root).is_dir():
+        found = HU
+    elif (base / EN.root).is_dir():
+        found = EN
+    else:
+        return HU if config.load().get("ui_lang") == "hu" else EN
+    _layouts[key] = found
+    return found
 
 
 def clear_layout_cache() -> None:
