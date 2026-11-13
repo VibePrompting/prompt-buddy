@@ -155,13 +155,13 @@ def test_spelling_toggle() -> None:
         off = analyzer.autofix("Nem müködik a gomb, nézd meg kérlek", 2, {**base, "fix_spelling": False})
         check("kikapcsolva a helyesírási javaslat kimarad, a többi marad",
               [e["category"] for e in off] == ["konkretsag"], str(off))
-        cats = sent[-1].split("MEGENGEDETT KATEGÓRIÁK:")[1].splitlines()[0]
+        cats = sent[-1].split("ALLOWED CATEGORIES:")[1].splitlines()[0]
         check("kikapcsolva a modell meg sem kapja a kategóriát", "helyesiras" not in cats, cats)
         check("kikapcsolva a modell kifejezetten tudja, hogy elírást se javítson",
-              "elírást ne javíts" in sent[-1].lower(), sent[-1][-200:])
-        check("bekapcsolva nincs ilyen tiltás", "elírást ne javíts" not in sent[-2].lower())
+              "do not fix typos" in sent[-1].lower(), sent[-1][-200:])
+        check("bekapcsolva nincs ilyen tiltás", "do not fix typos" not in sent[-2].lower())
         lvl1 = analyzer.autofix("Nem müködik a gomb, nézd meg kérlek", 1, {**base, "fix_spelling": False})
-        cats = sent[-1].split("MEGENGEDETT KATEGÓRIÁK:")[1].splitlines()[0].strip()
+        cats = sent[-1].split("ALLOWED CATEGORIES:")[1].splitlines()[0].strip()
         check("1. szinten kikapcsolva csak az egyértelműség marad", cats == "egyertelmuseg" and lvl1 == [],
               f"{cats!r} {lvl1}")
     finally:

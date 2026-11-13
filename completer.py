@@ -307,7 +307,7 @@ def strip_loose_echo(text: str, out: str) -> str | None:
 def llm_complete(text: str, cfg: dict, mode_title: str = "") -> str:
     """AI-folytatás a szöveg végéhez; a visszaadott szöveg közvetlenül a végére illeszthető.
     Üres, ha a modell válaszából nem dönthető el biztosan, hol kezdődik a folytatás."""
-    user = (f"{lang.instruction(lang.detect(text))}\nMÓD: {mode_title or 'általános'}"
+    user = (f"{lang.instruction(lang.detect(text))}\nMODE: {mode_title or 'general'}"
             f"\n\n<<<\n{text[-1500:]}")
     out, stop = analyzer._ask_full(cfg.get("complete_model", cfg["analyze_model"]), COMPLETE_SYSTEM,
                                    user, COMPLETE_MAX_TOKENS, kind="complete")

@@ -49,8 +49,8 @@ def test_detect() -> None:
     for text, want in cases:
         got = lang.detect(text)
         check(f"detect({text[:38]!r})", got == want, f"várt {want!r}, kapott {got!r}")
-    check("instruction(en) angolt ír elő", "angolul" in lang.instruction("en"))
-    check("instruction('') a prompt nyelvét írja elő", "saját nyelvén" in lang.instruction(""))
+    check("instruction(en) angolt ír elő", "in English" in lang.instruction("en"))
+    check("instruction('') a prompt nyelvét írja elő", "own language" in lang.instruction(""))
 
 
 def test_offline(vault_path: str) -> None:

@@ -114,6 +114,8 @@ LEVELS = {
         ("helyesiras", "egyertelmuseg", "konkretsag", "kontextus", "formatum", "szerkezet",
          "modszertan", "kriterium", "pelda", "ellenorzes"), None),
 }
+# a modellnek angol szintnév megy (a LEVELS neve a felületé)
+LEVEL_NAMES_EN = {0: "Off", 1: "Polish", 2: "Clarify", 3: "Structure", 4: "Comprehensive"}
 BUDGET_FLOOR = {1: 60, 2: 260}   # karakter: rövid promptnál ennyi változtatás mindig belefér
 MAX_FIND_WORDS = 12              # az 1-2. szinten egy csere legfeljebb ennyi szót érinthet
 # Átírás: hosszú (pl. loop) prompt se vágódjon le. 2026-10-20 előtt 3000 volt, és a levágást semmi
@@ -256,14 +258,14 @@ def _blocks(context: str = "", mode: str = "", bank: list[Item] | None = None,
     """A felhasználói üzenet változatlan része elöl, a prompt a végén."""
     parts = [lang.instruction(language)]
     if bank is not None:
-        parts.append("KÉRDÉSBANK:\n" + "\n".join(
-            f"- id={i.id} | kérdés={i.question} | mikor={i.when} | opciók={'; '.join(i.options)}"
+        parts.append("QUESTION BANK:\n" + "\n".join(
+            f"- id={i.id} | question={i.question} | when={i.when} | options={'; '.join(i.options)}"
             for i in bank))
-    parts.append(f"MÓD:\n{mode or '(általános)'}")
-    parts.append(f"KONTEXTUS:\n{context or '(nincs)'}")
+    parts.append(f"MODE:\n{mode or '(general)'}")
+    parts.append(f"CONTEXT:\n{context or '(none)'}")
     if answered is not None:
-        parts.append("MEGVÁLASZOLT KÉRDÉSEK:\n" + ("\n".join(
-            f"[{n}] {a['question']} → {a['answer']}" for n, a in enumerate(answered)) or "(nincs)"))
+        parts.append("ANSWERED QUESTIONS:\n" + ("\n".join(
+            f"[{n}] {a['question']} → {a['answer']}" for n, a in enumerate(answered)) or "(none)"))
     return "\n\n".join(parts)
 
 
@@ -297,7 +299,7 @@ def score(prompt: str, cfg: dict, mode: str = "", bank: list[Item] | None = None
 
 def _score_haiku(prompt: str, cfg: dict, mode: str) -> dict:
     t = time.time()
-    user = f"MÓD:\n{mode or '(általános)'}\n\nPROMPT:\n<<<\n{prompt}\n>>>"
+    user = f"MODE:\n{mode or '(general)'}\n\nPROMPT:\n<<<\n{prompt}\n>>>"
     data = _json(_ask(cfg["analyze_model"], SCORE_SYSTEM, user, 120, SCORE_SCHEMA, kind="score"))
     scores = {d: max(0, min(100, int(data[d]))) for d in DIMS if isinstance(data.get(d), int)}
     if not scores:
@@ -522,10 +524,11 @@ def autofix(prompt: str, level: int, cfg: dict, context: str = "", mode: str = "
         allowed = tuple(c for c in allowed if c != "helyesiras")
     # gépelés közben állandó rész: gyorsítótárba kerül, csak a prompt változik
     fixed = (_blocks(context, mode, language=_language(prompt, language))
-             + f"\n\nSZINT: {level} ({LEVELS[level][0]})"
-             + f"\nMEGENGEDETT KATEGÓRIÁK: {', '.join(allowed)}"
+             + f"\n\nLEVEL: {level} ({LEVEL_NAMES_EN[level]})"
+             + f"\nALLOWED CATEGORIES: {', '.join(allowed)}"
              # különben a modell az elírás-javítást más kategóriával is visszaadhatná
-             + ("" if spelling else "\nElírást ne javíts, más kategóriával se: a felhasználó kikapcsolta."))
+             + ("" if spelling else "\nDo not fix typos, not even under another category: "
+                                    "the user turned spelling fixes off."))
     user = f"PROMPT:\n<<<\n{prompt}\n>>>"
     effort = "low" if model_key == "rewrite_model" else None
     data = _json(_ask_full(cfg[model_key], FIX_SYSTEM, user, 1500, FIX_SCHEMA, effort,
@@ -606,8 +609,8 @@ def _rewrite(prompt: str, answers: dict[str, str], cfg: dict, context: str = "",
         head = "Additional requirements:" if language == "en" else "További szempontok:"
         return prompt.rstrip() + f"\n\n{head}\n" + "\n".join(lines), False
     user = (_blocks(context, mode, language=language)
-            + f"\n\nPROMPT:\n<<<\n{prompt}\n>>>\n\nVÁLASZOK A KIEGÉSZÍTŐ KÉRDÉSEKRE:\n"
-            + ("\n".join(lines) if lines else "(nincs)"))
+            + f"\n\nPROMPT:\n<<<\n{prompt}\n>>>\n\nANSWERS TO THE CLARIFYING QUESTIONS:\n"
+            + ("\n".join(lines) if lines else "(none)"))
     out, stop = _ask_full(cfg["rewrite_model"], REWRITE_SYSTEM, user, REWRITE_MAX_TOKENS,
                           effort="medium", timeout=REWRITE_TIMEOUT_S, kind="rewrite")
     if not out:
@@ -625,7 +628,7 @@ def answer_sentence(question: str, answer: str, cfg: dict, language: str | None 
     if cfg["mode"] != "api":
         return local_sentence(question, answer)
     user = (f"{lang.instruction(_language(answer, language))}\n\n"
-            f"KÉRDÉS: {question}\nVÁLASZ: {answer}")
+            f"QUESTION: {question}\nANSWER: {answer}")
     out = _ask(cfg["analyze_model"], ANSWER_SYSTEM, user, ANSWER_MAX_TOKENS, kind="answer")
     out = out.strip("\"'„”`").split("\n")[0].strip()
     return out or local_sentence(question, answer)
@@ -680,7 +683,7 @@ KEYWORDS_SCHEMA = {
 
 def tool_keywords(tool: Tool, cfg: dict) -> ToolNote:
     """Egy elem „mikor/when” mondata és kulcsszavai a Haiku 5.5-től (a felhasználó promptja nélkül)."""
-    user = f"AZONOSÍTÓ: {tool.id}\nTÍPUS: {tool.kind}\nLEÍRÁS: {tool.description or '(nincs)'}"
+    user = f"ID: {tool.id}\nTYPE: {tool.kind}\nDESCRIPTION: {tool.description or '(none)'}"
     # a Haiku 5.5 gondolkodása is a max_tokens-be számít: 400 tokennél levágott JSON jöhetne
     data = _json(_ask(KEYWORDS_MODEL, KEYWORDS_SYSTEM, user, 1500, KEYWORDS_SCHEMA, "low", kind="keywords"))
     keywords = [str(k).strip().lower() for k in data.get("kulcsszavak", []) if str(k).strip()]

@@ -101,7 +101,7 @@ def test_autofix_request() -> None:
           head.get("cache_control") == {"type": "ephemeral"}, str(head.get("cache_control")))
     check("a második blokkon nincs jelölő", "cache_control" not in tail)
     check("a prompt csak a második blokkban van", P1 in tail["text"] and P1 not in head["text"])
-    for label in ("MÓD:", "KONTEXTUS:", "SZINT:", "MEGENGEDETT KATEGÓRIÁK:"):
+    for label in ("MODE:", "CONTEXT:", "LEVEL:", "ALLOWED CATEGORIES:"):
         check(f"az állandó részben van: {label}", label in head["text"])
     check("a rendszerutasítás változatlan", req["system"] == analyzer.FIX_SYSTEM)
 

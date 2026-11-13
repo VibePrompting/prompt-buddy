@@ -86,7 +86,7 @@ def test_target_note() -> None:
     print("Felület-megjegyzés a modellnek")
     code = "Claude Code (VS Code)"
     check("Claude Code: ágens-megjegyzés a mód után",
-          "ÁGENS" in modes.with_target("MÓDSZÖVEG", code) and
+          "AGENT" in modes.with_target("MÓDSZÖVEG", code) and
           modes.with_target("MÓDSZÖVEG", code).startswith("MÓDSZÖVEG"))
     check("üres módnál csak a megjegyzés", modes.with_target("", code) == modes.TARGET_NOTES[code])
     check("desktopon nincs megjegyzés", modes.with_target("X", "Claude desktop") == "X")
@@ -126,7 +126,7 @@ def test_panel() -> None:
     panel.set_target("Claude Code (VS Code)")
     check("Claude Code: Kódolás mód", cfg["prompt_mode"] == "kodolas", cfg["prompt_mode"])
     check("állapotsor jelzi a váltást", "Kódolás" in panel.status.text(), panel.status.text())
-    check("a modell a felület-megjegyzést is megkapja", "ÁGENS" in panel._mode_text())
+    check("a modell a felület-megjegyzést is megkapja", "AGENT" in panel._mode_text())
     panel.set_target("Claude desktop")
     check("vissza a desktopra: Általános (nem ragad át a Kódolás)",
           cfg["prompt_mode"] == modes.GENERAL, cfg["prompt_mode"])

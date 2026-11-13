@@ -27,12 +27,12 @@ TARGET_DEFAULT_MODE = {"Claude Code (VS Code)": "kodolas"}
 # A Claude Code ágens: fájlokat olvas és ír, parancsot futtat, ezért más a jó prompt.
 TARGET_NOTES = {
     "Claude Code (VS Code)": (
-        "FELÜLET: Claude Code (VS Code). A prompt egy kódoló ÁGENSNEK szól, amely fájlokat olvas "
-        "és ír, és parancsokat futtat. Ellenőrizd, hogy a prompt megadja-e: melyik fájlokra vagy "
-        "mappára vonatkozik (hatókör); mit NEM szabad módosítani vagy futtatni; mikor kész "
-        "(elfogadási feltétel, teszt); mikor álljon meg és kérdezzen (leállási feltétel); kell-e "
-        "előbb terv. Ezek hiánya rontja a Cél és a Konkrétság pontszámát, és ezekre kérdezz, "
-        "illetve ezekre javasolj kiegészítést."),
+        "SURFACE: Claude Code (VS Code). The prompt is addressed to a coding AGENT that reads and "
+        "writes files and runs commands. Check whether the prompt states: which files or folder "
+        "it applies to (scope); what must NOT be changed or run; when it is done (acceptance "
+        "criteria, tests); when to stop and ask (stop condition); whether a plan is needed first. "
+        "Missing items lower the goal (cel) and specificity (konkretsag) scores; ask about them "
+        "and suggest additions for them."),
 }
 
 

@@ -59,11 +59,11 @@ def detect(text: str) -> str:
 def instruction(code: str) -> str:
     """Utasítás a modellnek: milyen nyelven írjon (a felhasználó eredeti nyelvén)."""
     if code == "hu":
-        return "A PROMPT NYELVE: magyar. Minden kimenetet (kérdés, opció, javaslat, átírás) magyarul írj."
+        return ("PROMPT LANGUAGE: Hungarian. Write every output (question, option, suggestion, rewrite) "
+                "in Hungarian, even though these instructions are in English.")
     if code == "en":
-        return ("A PROMPT NYELVE: angol. Minden kimenetet (kérdés, opció, javaslat, átírás) "
-                "angolul írj, akkor is, ha a többi utasítás magyar.")
+        return "PROMPT LANGUAGE: English. Write every output (question, option, suggestion, rewrite) in English."
     if code == "mixed":
-        return ("A PROMPT NYELVE: vegyes (magyar és angol). A kimenetet a prompt többségi "
-                "nyelvén írd; az angol szakkifejezéseket hagyd eredeti formájukban.")
-    return "A PROMPT NYELVE: ismeretlen. Minden kimenetet a prompt saját nyelvén írj."
+        return ("PROMPT LANGUAGE: mixed (Hungarian and English). Write the output in the prompt's "
+                "majority language; keep English technical terms in their original form.")
+    return "PROMPT LANGUAGE: unknown. Write every output in the prompt's own language."
