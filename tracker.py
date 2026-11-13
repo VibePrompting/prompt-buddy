@@ -1,0 +1,445 @@
+"""Claude beviteli mezők követése (Win32 + UI Automation): Claude desktop, claude.ai
+böngészőben és Claude Code a VS Code-ban. Mindig az előtérben lévő támogatott ablakot követi."""
+
+from __future__ import annotations
+
+import ctypes
+import queue
+import time
+from ctypes import wintypes
+from dataclasses import dataclass
+
+import psutil
+import uiautomation as auto
+from PySide6.QtCore import QThread, Signal
+
+from i18n import t as tr
+from winutil import (VK_A, VK_CONTROL, VK_RETURN, VK_V, clipboard_get_text,
+                     clipboard_set_text, key_combo)
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+user32.IsIconic.argtypes = [wintypes.HWND]
+user32.IsWindow.argtypes = [wintypes.HWND]
+user32.IsWindowVisible.argtypes = [wintypes.HWND]
+user32.GetForegroundWindow.restype = wintypes.HWND
+user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+user32.WindowFromPoint.argtypes = [wintypes.POINT]
+user32.WindowFromPoint.restype = wintypes.HWND
+user32.GetAncestor.argtypes = [wintypes.HWND, wintypes.UINT]
+user32.GetAncestor.restype = wintypes.HWND
+GA_ROOT = 2
+
+INPUT_NAME = "Write your prompt to Claude"
+INPUT_CLASS = "tiptap ProseMirror"
+COMPOSER_CLASS = "rounded-composer"   # a beviteli doboz Tailwind-osztálya
+SESSION_SUFFIX = ", rename session"   # a fejlécben a beszélgetés címe-gomb nevének vége
+PROJECT_REFRESH_S = 5.0               # az aktív projekt nevét ritkábban olvassuk (fa-bejárás)
+POLL_S = 0.05            # ablakpozíció (kb. 20 Hz; olcsó Win32 hívás)
+REFIND_S = 1.0           # a beviteli mező pozíciójának frissítése (UIA)
+EMPTY_TREE_RETRY_S = 3.0
+HEAVY_RETRY_S = 15.0     # drága fában (VS Code) ritkábban keressük a hiányzó mezőt
+FOCUS_POLL_S = 0.2       # a fókuszban lévő Claude-mező (= az aktív chat) figyelése
+
+
+@dataclass(frozen=True)
+class Target:
+    """Egy támogatott Claude-felület: melyik folyamat, melyik mező, melyik doboz.
+
+    A mezőt az osztálynév részlete azonosítja (a webes felületek osztálynevei hash-végződést
+    kapnak, pl. "messageInput_cKsPxg", ezért csak az elejét nézzük).
+    """
+    name: str
+    processes: frozenset[str]
+    input_class: str
+    box_class: str
+    title_contains: str = ""      # böngészőnél: csak a "Claude" című lap számít
+    reads_project: bool = False   # a fejléc morzsamenüjéből projektnév olvasható
+    # a teljes mezőkeresés drága fákban (VS Code: 6000+ elem, ~4 mp): ott csak akkor
+    # keresünk újra, ha a megtalált elem eltűnt; különben csak a helyét frissítjük
+    refind_s: float | None = REFIND_S
+    search_depth: int = 40
+
+
+TARGETS: tuple[Target, ...] = (
+    Target("Claude desktop", frozenset({"claude.exe"}), INPUT_CLASS, COMPOSER_CLASS,
+           reads_project=True),
+    # Feltételezés (2026-10-14, nincs ellenőrizve): a claude.ai webes felülete ugyanazt a
+    # beviteli mezőt használja, mint a desktop app (ami a claude.ai-t mutatja Electronban).
+    Target("claude.ai", frozenset({"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe",
+                                   "opera.exe", "vivaldi.exe"}),
+           INPUT_CLASS, COMPOSER_CLASS, title_contains="Claude", reads_project=True),
+    # 2026-10-14 UIA-próba: EditControl "Message input", class "messageInput_…",
+    # doboz "inputContainer_…" a Claude Code webview-jában
+    Target("Claude Code (VS Code)", frozenset({"code.exe", "code - insiders.exe"}),
+           "messageInput_", "inputContainer_", refind_s=None, search_depth=60),
+)
+
+
+@dataclass
+class State:
+    """A mező utolsó UIA-mérése és az akkori ablak-rect (fizikai pixel).
+
+    Az aktuális mezőpozíciót a fő szál számolja ebből és a friss ablak-rectből
+    (lásd project_input), így ablakmozgatáskor nem kell UIA-hívásra várni.
+    """
+    visible: bool = False
+    hwnd: int = 0
+    pid: int = 0
+    input: tuple[int, int, int, int] | None = None
+    measured_win: tuple[int, int, int, int] | None = None
+    project: str = ""     # az aktív Claude projekt neve ("" = nincs / nem olvasható)
+    target: str = ""      # melyik felület (Target.name), pl. "Claude Code (VS Code)"
+
+
+def project_input(st: State, win: tuple[int, int, int, int] | None):
+    """A mért mező-rect átvetítése az ablak jelenlegi helyzetére.
+
+    Mozgatásnál pontos eltolás. Átméretezésnél becslés (vízszintesen az ablak
+    közepéhez, függőlegesen arányosan), amíg az új UIA-mérés meg nem érkezik.
+    """
+    if st.input is None or st.measured_win is None or win is None:
+        return None
+    l, t, r, b = st.input
+    ol, ot, orr, ob = st.measured_win
+    nl, nt, nr, nb = win
+    ow, oh, nw, nh = orr - ol, ob - ot, nr - nl, nb - nt
+    if (ow, oh) == (nw, nh) or ow <= 0 or oh <= 0:
+        dx, dy = nl - ol, nt - ot
+        return (l + dx, t + dy, r + dx, b + dy)
+    width = max(120, min(r - l, nw - (ow - (r - l))))
+    cx = nl + nw / 2 + ((l + r) / 2 - (ol + ow / 2))
+    top = nt + (t - ot) * nh / oh
+    return (int(cx - width / 2), int(top), int(cx + width / 2), int(top + (b - t)))
+
+
+def window_rect(hwnd: int):
+    r = wintypes.RECT()
+    if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+        return None
+    return (r.left, r.top, r.right, r.bottom)
+
+
+_window_rect = window_rect
+
+dwmapi = ctypes.WinDLL("dwmapi")
+dwmapi.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p,
+                                         wintypes.DWORD]
+dwmapi.DwmGetWindowAttribute.restype = ctypes.c_long
+DWMWA_EXTENDED_FRAME_BOUNDS = 9
+
+
+def frame_rect(hwnd: int):
+    """Az ablak LÁTHATÓ kerete (fizikai pixel). A GetWindowRect Windows 10/11-en a láthatatlan
+    átméretező szegélyt is tartalmazza (2026-10-16 mérés: 7 px balra, jobbra és lent;
+    maximalizálva 11 px minden oldalon, a képernyőn kívül). A körvonalnak a látható él kell.
+    Ha a DWM nem ad értéket, a GetWindowRect-et adja vissza."""
+    r = wintypes.RECT()
+    if dwmapi.DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(r),
+                                    ctypes.sizeof(r)) != 0 or r.right <= r.left:
+        return window_rect(hwnd)
+    return (r.left, r.top, r.right, r.bottom)
+
+
+def _pid_of(hwnd: int) -> int:
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
+
+
+def _title_of(hwnd: int) -> str:
+    buf = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(hwnd, buf, 512)
+    return buf.value
+
+
+_proc_names: dict[int, str] = {}
+
+
+def _proc_name(pid: int) -> str:
+    """Folyamatnév (kisbetűvel), PID szerint gyorsítótárazva (20 Hz-en kérdezzük)."""
+    if pid not in _proc_names:
+        try:
+            _proc_names[pid] = psutil.Process(pid).name().lower()
+        except (psutil.Error, OSError):
+            _proc_names[pid] = ""
+    return _proc_names[pid]
+
+
+def target_for(hwnd: int) -> Target | None:
+    """Melyik támogatott felülethez tartozik az ablak (None, ha egyikhez sem)."""
+    if not hwnd:
+        return None
+    name = _proc_name(_pid_of(hwnd))
+    for t in TARGETS:
+        if name in t.processes and (not t.title_contains or t.title_contains in _title_of(hwnd)):
+            return t
+    return None
+
+
+class ClaudeTracker(QThread):
+    """Külön szálon fut, mert a UIA-hívások lassabbak, mint egy UI-képkocka."""
+
+    changed = Signal(object)    # State
+    delivered = Signal(bool, str)   # (siker, üzenet)
+
+    def __init__(self, own_pid: int):
+        super().__init__()
+        self._own_pid = own_pid
+        self._running = True
+        self._measured_win = None
+        self._project = ""
+        self._force_measure = False
+        self._jobs: queue.Queue[tuple[str, bool]] = queue.Queue()
+
+    def remeasure(self) -> None:
+        """Mező újramérése a következő ciklusban (pl. átméretezés vége után)."""
+        self._force_measure = True
+
+    def deliver(self, text: str, send: bool) -> None:
+        """Szöveg átadása a Claude mezőjének (send=True: Enterrel el is küldi)."""
+        self._jobs.put((text, send))
+
+    def _deliver(self, win, inp, text: str, send: bool) -> tuple[bool, str]:
+        if win is None or inp is None:
+            return False, tr("t_no_input")
+        try:
+            backup = clipboard_get_text()
+        except RuntimeError:
+            backup = None
+        try:
+            clipboard_set_text(text)
+            win.SetActive()
+            time.sleep(0.2)
+            inp.SetFocus()
+            time.sleep(0.2)
+            fg = user32.GetForegroundWindow()
+            if not fg or _pid_of(fg) != win.ProcessId:
+                return False, tr("t_no_focus")
+            key_combo(VK_CONTROL, VK_A)   # a mező korábbi tartalmának cseréje
+            key_combo(VK_CONTROL, VK_V)
+            time.sleep(0.4)               # a Chromium aszinkron illeszti be
+            if send:
+                key_combo(VK_RETURN)
+                time.sleep(0.3)
+            return True, tr("t_sent") if send else tr("t_pasted")
+        except Exception as exc:
+            return False, tr("t_error", err=exc)
+        finally:
+            if backup is not None:
+                try:
+                    clipboard_set_text(backup)
+                except RuntimeError:
+                    pass
+
+    def stop(self) -> None:
+        self._running = False
+        self.wait(2000)
+
+    # -- keresés ---------------------------------------------------------
+    @staticmethod
+    def _find_input(win, target: Target):
+        ctrl = win.EditControl(searchDepth=target.search_depth,
+                               Compare=lambda c, _d: target.input_class in (c.ClassName or ""))
+        return ctrl if ctrl.Exists(0, 0) else None
+
+    @staticmethod
+    def _is_input(c, target: Target) -> bool:
+        return c.ControlTypeName == "EditControl" and target.input_class in (c.ClassName or "")
+
+    @classmethod
+    def _focused_input(cls, hwnd: int, target: Target):
+        """A billentyűfókuszt birtokló Claude-mező az előtérben lévő `hwnd` ablakban, vagy None.
+
+        Ez az a chat, amelyikben a felhasználó dolgozik. VS Code-ban egyszerre több Claude
+        Code mező is lehet (szerkesztőfülek, oldalsáv), és a fülváltáskor a Claude Code a
+        mezőre fókuszál (2026-10-31 mérés)."""
+        if user32.GetForegroundWindow() != hwnd:
+            return None
+        c = auto.GetFocusedControl()
+        return c if c is not None and cls._is_input(c, target) else None
+
+    @classmethod
+    def _input_at(cls, inp, hwnd: int, target: Target):
+        """Mi látszik a mező közepén: a Claude-mező (lehet egy másik chaté), False (más
+        tartalom: a mező rejtett fülé), vagy None (nem dönthető el: a saját panelünk vagy más
+        ablak takarja). A rejtett VS Code-fül eleme ugyanis a RÉGI helyét adja vissza
+        (nem nulla méret, IsOffscreen = False; 2026-10-31 mérés), ezért a rect nem elég."""
+        r = inp.BoundingRectangle
+        if r.right - r.left <= 0 or r.bottom - r.top <= 0:
+            return False
+        pt = wintypes.POINT((r.left + r.right) // 2, (r.top + r.bottom) // 2)
+        top = user32.WindowFromPoint(pt)
+        if not top or user32.GetAncestor(top, GA_ROOT) != hwnd:
+            return None
+        c = auto.ControlFromPoint(pt.x, pt.y)
+        if c is None:
+            return None
+        for _ in range(6):          # a ProseMirror bekezdése a mező gyermeke
+            if cls._is_input(c, target):
+                return c
+            c = c.GetParentControl()
+            if c is None:
+                break
+        return False
+
+    @staticmethod
+    def _read_project(win) -> str:
+        """Az aktív Claude projekt neve a fejléc morzsamenüjéből („Projekt / Beszélgetés”).
+
+        A beszélgetés címe egy „<cím>, rename session” nevű gomb; a projekt neve a tőle
+        balra, a „/” elválasztó előtt álló szöveg. Ha nincs „/” (projekten kívüli chat,
+        vagy új chat), üres szöveget ad. Hiba esetén is üres: ez csak kényelmi funkció.
+        """
+        try:
+            btn = win.ButtonControl(searchDepth=40,
+                                    Compare=lambda c, _d: c.Name.endswith(SESSION_SUFFIX))
+            if not btn.Exists(0, 0):
+                return ""
+            b = btn.BoundingRectangle
+            scope = btn
+            for _ in range(3):
+                scope = scope.GetParentControl() or scope
+            row = []
+            for c, _d in auto.WalkControl(scope, maxDepth=8):
+                if c.ControlTypeName != "TextControl":
+                    continue
+                r = c.BoundingRectangle
+                if r.right <= b.left + 2 and abs((r.top + r.bottom) / 2 - (b.top + b.bottom) / 2) < 12:
+                    row.append((r.left, c.Name.strip()))
+            row.sort()
+            # a gombhoz legközelebbi elem legyen "/", előtte a projekt neve
+            if len(row) >= 2 and row[-1][1] == "/" and row[-2][1] not in ("", "/"):
+                return row[-2][1]
+        except Exception:
+            pass
+        return ""
+
+    @staticmethod
+    def _composer_box_ctrl(inp, target: Target):
+        """A teljes beviteli doboz (szövegsor + gombsor) eleme, vagy None.
+
+        A szerkeszthető sor csak egy része a doboznak; a panelnek az egészet kell fednie.
+        """
+        c = inp
+        for _ in range(8):
+            c = c.GetParentControl()
+            if c is None:
+                break
+            if target.box_class in (c.ClassName or ""):
+                return c
+        return None
+
+    @staticmethod
+    def _box_rect(inp, box) -> tuple[int, int, int, int] | None:
+        """A doboz rectje; ha a dobozt nem találtuk (a felület változott), a szövegsorból
+        becsüljük. None, ha az elem már nem létezik vagy nem látható (0 méret)."""
+        r = (box or inp).BoundingRectangle
+        if r.right - r.left <= 0 or r.bottom - r.top <= 0:
+            return None
+        if box is not None:
+            return (r.left, r.top, r.right, r.bottom)
+        return (r.left - 16, r.top - 12, r.right + 8, r.bottom + 48)
+
+    # -- fő ciklus -------------------------------------------------------
+    def run(self) -> None:
+        with auto.UIAutomationInitializerInThread():
+            win = inp = box = None
+            hwnd = 0
+            target: Target | None = None
+            found: dict[int, tuple] = {}     # hwnd -> (inp, box): visszaváltáskor nem keresünk újra
+            last_find = last_measure = last_project = last_focus = 0.0
+            last_state = State()
+            input_rect = None
+            while self._running:
+                now = time.time()
+                try:
+                    # 1) az előtérbe került támogatott ablakra váltunk (a saját panelünk nem számít)
+                    fg = user32.GetForegroundWindow()
+                    if fg and fg != hwnd and _pid_of(fg) != self._own_pid:
+                        t = target_for(fg)
+                        if t is not None:
+                            if win is not None and inp is not None:
+                                found[hwnd] = (inp, box)
+                            win, target, hwnd = auto.ControlFromHandle(fg), t, fg
+                            inp, box = found.pop(fg, (None, None))
+                            input_rect, self._measured_win, self._project = None, None, ""
+                            last_find, last_project = 0.0, 0.0
+                            self._force_measure = True
+                    if win is not None and not user32.IsWindow(hwnd):
+                        found.pop(hwnd, None)
+                        win = inp = box = input_rect = target = None
+                        hwnd = 0
+                    if win is not None:
+                        if target.reads_project and now - last_project > PROJECT_REFRESH_S:
+                            last_project = now
+                            self._project = self._read_project(win)
+                        # 1b) a fókuszban lévő Claude-mező az aktív chat: arra váltunk (VS Code-ban
+                        #     több fül vagy panel; a régi elem a rejtett fül régi helyét adná, és
+                        #     küldéskor azt a fület hozná elő)
+                        if now - last_focus > FOCUS_POLL_S:
+                            last_focus = now
+                            f = self._focused_input(hwnd, target)
+                            if f is not None and (inp is None or not auto.ControlsAreSame(f, inp)):
+                                inp, box = f, self._composer_box_ctrl(f, target)
+                                last_find = now
+                                self._force_measure = True
+                        # 2) mezőkeresés: hiányzó mezőnél ismételve (drága fában ritkábban),
+                        #    olcsó fában rendszeresen (a Claude új chatnél új elemet épít)
+                        retry = EMPTY_TREE_RETRY_S if target.refind_s is not None else HEAVY_RETRY_S
+                        if (inp is None and now - last_find > retry) or \
+                                (inp is not None and target.refind_s is not None
+                                 and now - last_find > target.refind_s):
+                            last_find = now
+                            inp = self._find_input(win, target)
+                            box = self._composer_box_ctrl(inp, target) if inp is not None else None
+                            self._force_measure = True
+                        # 3) a megtalált doboz helyének frissítése (olcsó)
+                        if inp is not None and (self._force_measure or now - last_measure > REFIND_S):
+                            last_measure = now
+                            self._force_measure = False
+                            input_rect = self._box_rect(inp, box)
+                            if input_rect is not None and target.refind_s is None:
+                                # drága fában nem keresünk rendszeresen: a megtartott elem
+                                # érvényességét a helyén látható tartalom dönti el
+                                seen = self._input_at(inp, hwnd, target)
+                                if seen is False:
+                                    input_rect = None
+                                    last_find = now - HEAVY_RETRY_S + 2.0   # újrakeresés 2 mp múlva
+                                elif seen is not None and not auto.ControlsAreSame(seen, inp):
+                                    inp, box = seen, self._composer_box_ctrl(seen, target)
+                                    input_rect = self._box_rect(inp, box)
+                            if input_rect is None:          # eltűnt vagy rejtett: újrakeresés
+                                inp = box = None
+                            else:
+                                self._measured_win = _window_rect(hwnd)
+                    state = self._state(hwnd, input_rect, target)
+                except Exception:
+                    # a felület újraindult / elveszett az elem: keressük újra
+                    found.pop(hwnd, None)
+                    win = inp = box = input_rect = target = None
+                    hwnd = 0
+                    state = State()
+                if state != last_state:
+                    last_state = state
+                    self.changed.emit(state)
+                try:
+                    text, send = self._jobs.get(timeout=POLL_S)
+                except queue.Empty:
+                    continue
+                self.delivered.emit(*self._deliver(win, inp, text, send))
+
+    def _state(self, hwnd: int, input_rect, target: Target | None) -> State:
+        pid = _pid_of(hwnd) if hwnd else 0
+        name = target.name if target else ""
+        if not hwnd or user32.IsIconic(hwnd) or not user32.IsWindowVisible(hwnd):
+            return State(hwnd=hwnd, pid=pid, target=name)
+        fg = user32.GetForegroundWindow()
+        fg_pid = _pid_of(fg) if fg else 0
+        active = fg == hwnd or fg_pid == self._own_pid
+        ok = input_rect is not None and self._measured_win is not None
+        return State(visible=active and ok, hwnd=hwnd, pid=pid,
+                     input=input_rect if ok else None,
+                     measured_win=self._measured_win if ok else None,
+                     project=self._project, target=name)

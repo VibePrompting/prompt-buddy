@@ -1,0 +1,322 @@
+"""Obsidian-vault kezelés: csak a `50 Prompt Buddy/` mappába ír, a vault többi részéhez nem nyúl.
+
+A mappa a vault-konvenció szerinti számozott projektmappa (lásd `00 Index/Vault-konvenciók`).
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import config
+from tools_default import DEFAULT_TOOLS_NOTE
+
+FOLDER = "50 Prompt Buddy"
+TOOLS_NOTE = "Skill-ajánló.md"   # a skill-ajánló kulcsszó-jegyzete
+CONTEXT_DIR = "Kontextus"
+CONTEXT_MAX_CHARS = 8000   # ennyi kontextus megy az elemzőnek (költség / késleltetés)
+
+DEFAULT_ABOUT_ME = """\
+---
+tags: [prompt-buddy, kontextus]
+created: {date}
+{felelos}aliases: [Rólam]
+tipus: hatter
+---
+# Rólam
+
+<!-- Kontextuskártya: amit a Prompt Buddy (és Claude) rólad tudjon, hogy ne kérdezze meg újra.
+A szakaszokat töltsd ki röviden; az üresen hagyottakat az app kihagyja.
+Ide NE kerüljön titok, jelszó, kereskedelmi adat (lásd Vault-konvenciók). -->
+
+## Szerep és munkakör
+
+## Cég, csapat, kinek dolgozom
+
+## Eszközök és rendszerek, amiket használok
+
+## Állandó preferenciák
+<!-- pl. nyelv: magyar; tömör válaszok; felsorolás a folyó szöveg helyett -->
+
+## Gyakori feladattípusok
+"""
+
+DEFAULT_PROJECT_CARD = """\
+---
+tags: [prompt-buddy, kontextus]
+created: {date}
+{felelos}aliases: []
+tipus: hatter
+pb_mod:   # a projekt alapértelmezett Prompt Buddy-módja, pl. kodolas, iskola, uzleti, elemzes, dokumentacio, marketing
+---
+# {name}
+
+<!-- Projektkártya: amit Claude ebben a Claude-projektben már tud (projekt-utasítások,
+csatolt fájlok, fontos döntések). A Prompt Buddy ezekre nem kérdez rá, és a javításnál
+felhasználja. Röviden; az üres szakaszokat az app kihagyja. Titok, kereskedelmi adat ne kerüljön ide. -->
+
+## Miről szól a projekt
+
+## Amit Claude a projektben már tud (utasítások, csatolt fájlok)
+
+## Szokásos kimenet (formátum, nyelv, közönség)
+
+## Kapcsolódó jegyzet
+<!-- pl. [[Projekt MOC]] -->
+"""
+
+DEFAULT_ABOUT_PB = """\
+---
+tags: [prompt-buddy, kontextus]
+created: {date}
+{felelos}aliases: []
+tipus: hatter
+---
+# A Prompt Buddyról
+
+A felhasználó maga fejleszti a Prompt Buddyt: egy Windows asztali prompt-segédet
+(Python + PySide6), ami a Claude desktop app beviteli doboza fölött fut, kérdez, pontoz és
+javított promptot ír. A célja, működése és architektúrája ismert, a „Prompt Buddy” projekt
+MOC-jában le van írva. Ha egy prompt a Prompt Buddyról szól, a projekt háttere ismert:
+ne kérdezz rá a céljára, elvére vagy arra, hogy mi ez.
+"""
+
+DEFAULT_BANK = """\
+---
+tags: [prompt-buddy, kerdesbank]
+created: {date}
+{felelos}aliases: [Prompt Buddy Kérdésbank]
+tipus: hatter
+---
+# Kérdésbank
+
+Minden `##` szakasz egy kérdés-tétel. A mezők: `kérdés`, `mikor` (mikor érdemes feltenni),
+`opciók` (pontosvesszővel), `kulcsszavak` (offline módban: ha a promptban egyik sincs, hiányzik).
+Szabadon szerkesztheted, az app minden elemzésnél újraolvassa.
+
+## cel
+- kérdés: Mi legyen a végeredmény?
+- mikor: a prompt nem mondja meg, milyen kimenetet vársz
+- opciók: összefoglaló; piszkozat; elemzés; ötletlista; kód
+- kulcsszavak: készíts; írj; foglald össze; elemezd; javasolj; magyarázd; generálj; fordítsd
+
+## kozonseg
+- kérdés: Kinek szól az eredmény?
+- mikor: a szöveg valaki másnak készül, de nincs megadva, kinek
+- opciók: nekem; kolléga; vezetőség; külső partner
+- kulcsszavak: kinek; olvasó; vezető; kolléga; ügyfél; partner; főnök
+
+## formatum
+- kérdés: Milyen formátumban kéred?
+- mikor: nincs megadva forma (lista, táblázat, folyó szöveg, email)
+- opciók: felsorolás; táblázat; folyó szöveg; email
+- kulcsszavak: lista; táblázat; felsorolás; email; pont; bekezdés; formátum
+
+## terjedelem
+- kérdés: Mekkora legyen a válasz?
+- mikor: nincs megadva a hossz
+- opciók: néhány mondat; fél oldal; részletes
+- kulcsszavak: mondat; oldal; rövid; részletes; szó; karakter; tömör
+
+## hatter
+- kérdés: Milyen háttér kell, amit Claude nem tud?
+- mikor: a feladat belső helyzetre, projektre vagy korábbi döntésre épül, de nincs leírva
+- opciók: csatolok anyagot; leírom röviden; nincs szükség
+- kulcsszavak: projekt; háttér; kontextus; eddig; korábban; csatol
+"""
+
+
+@dataclass
+class Item:
+    id: str
+    question: str = ""
+    when: str = ""
+    options: list[str] = field(default_factory=list)
+    keywords: list[str] = field(default_factory=list)
+
+
+def author_line() -> str:
+    """A jegyzetek „felelos:” fejlécsora a beállított szerzővel; üres szerzőnél üres szöveg."""
+    name = str(config.load().get("author") or "").strip()
+    return f"felelos: {name}\n" if name else ""
+
+
+def root(vault_path: str) -> Path:
+    return Path(vault_path) / FOLDER
+
+
+def ensure(vault_path: str) -> Path:
+    """Létrehozza a Prompt Buddy mappát, az alap Kérdésbankot és a kontextuskártyákat
+    (meglévő fájlt soha nem ír felül)."""
+    base = root(vault_path)
+    (base / "Mentett promptok").mkdir(parents=True, exist_ok=True)
+    (base / CONTEXT_DIR / "Projektek").mkdir(parents=True, exist_ok=True)
+    date = time.strftime("%Y-%m-%d")
+    for rel, content in ((Path("Kérdésbank.md"), DEFAULT_BANK),
+                         (Path(TOOLS_NOTE), DEFAULT_TOOLS_NOTE),
+                         (Path(CONTEXT_DIR) / "Rólam.md", DEFAULT_ABOUT_ME),
+                         (Path(CONTEXT_DIR) / "A Prompt Buddyról.md", DEFAULT_ABOUT_PB)):
+        path = base / rel
+        if not path.exists():
+            path.write_text(content.replace("{date}", date).replace("{felelos}", author_line()),
+                            encoding="utf-8")
+    return base
+
+
+_COMMENT = re.compile(r"<!--.*?-->", re.S)
+
+
+def _card_body(text: str) -> str:
+    """Frontmatter és HTML-megjegyzések (kitöltési útmutató) nélküli, üres soroktól mentes törzs."""
+    if text.startswith("---"):
+        end = text.find("\n---", 3)
+        if end >= 0:
+            text = text[end + 4:]
+    text = _COMMENT.sub("", text)
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    # üres szakaszcímek (kitöltetlen sablon) kihagyása
+    out = []
+    for n, ln in enumerate(lines):
+        if ln.startswith("#"):
+            nxt = next((x for x in lines[n + 1:] if x.strip()), "")
+            if not nxt or nxt.startswith("#"):
+                continue
+        if ln.strip():
+            out.append(ln)
+    return "\n".join(out)
+
+
+def _safe_name(name: str) -> str:
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f#^\[\]]', "", name).strip(" .") or "Projekt"
+
+
+def project_card(vault_path: str, project: str) -> Path:
+    """Az aktív Claude projekthez tartozó kártya útvonala (lehet, hogy még nem létezik)."""
+    return ensure(vault_path) / CONTEXT_DIR / "Projektek" / f"{_safe_name(project)}.md"
+
+
+def create_project_card(vault_path: str, project: str) -> Path:
+    path = project_card(vault_path, project)
+    if not path.exists():
+        path.write_text(DEFAULT_PROJECT_CARD.replace("{date}", time.strftime("%Y-%m-%d"))
+                        .replace("{felelos}", author_line()).replace("{name}", project), encoding="utf-8")
+    return path
+
+
+def load_context(vault_path: str, project: str = "", max_chars: int = CONTEXT_MAX_CHARS) -> str:
+    """A kontextuskártyák szövege az elemzőnek: amit a felhasználó és Claude már tud.
+
+    Az általános kártyák (`Kontextus/*.md`) mindig, a projektkártya (`Kontextus/Projektek/`)
+    csak az aktív Claude projekthez. Csak a `50 Prompt Buddy/Kontextus/` mappát olvassa.
+    """
+    base = ensure(vault_path) / CONTEXT_DIR
+    paths = sorted(base.glob("*.md"))
+    if project and (card := project_card(vault_path, project)).exists():
+        paths.append(card)
+    parts = [f"### Aktív Claude projekt\n{project}"] if project else []
+    for path in paths:
+        try:
+            body = _card_body(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        if body:
+            parts.append(f"### {path.stem}\n{body}")
+    text = "\n\n".join(parts)
+    return text[:max_chars]
+
+
+def load_bank(vault_path: str) -> list[Item]:
+    text = (ensure(vault_path) / "Kérdésbank.md").read_text(encoding="utf-8")
+    items: list[Item] = []
+    cur: Item | None = None
+    for line in text.splitlines():
+        if line.startswith("## "):
+            cur = Item(id=line[3:].strip())
+            items.append(cur)
+        elif cur is not None and line.lstrip().startswith("- ") and ":" in line:
+            key, _, value = line.lstrip()[2:].partition(":")
+            key, value = key.strip().lower(), value.strip()
+            if key == "kérdés":
+                cur.question = value
+            elif key == "mikor":
+                cur.when = value
+            elif key == "opciók":
+                cur.options = [o.strip() for o in value.split(";") if o.strip()]
+            elif key == "kulcsszavak":
+                cur.keywords = [k.strip().lower() for k in value.split(";") if k.strip()]
+    return [i for i in items if i.question]
+
+
+# -- skill-ajánló kulcsszó-jegyzet -----------------------------------------------------
+_SURFACES = {"claude-code": frozenset({"claude-code"}), "claude-ai": frozenset({"claude-ai"}),
+             "mind": frozenset({"claude-code", "claude-ai"})}
+
+
+@dataclass
+class ToolNote:
+    id: str
+    kind: str = "skill"                  # "típus": skill | command | agent
+    surfaces: frozenset[str] = frozenset({"claude-code"})   # "felület": claude-code | claude-ai | mind
+    when_hu: str = ""                    # "mikor"
+    when_en: str = ""                    # "when"
+    keywords: list[str] = field(default_factory=list)       # "kulcsszavak", pontosvesszővel
+    source: str = "kézi"                 # "forrás": kézi | generált
+    builtin: bool = False                # "beépített: igen" – a Claude Code része, nincs a lemezen
+
+
+def load_tool_notes(vault_path: str) -> dict[str, ToolNote]:
+    """A Skill-ajánló.md bejegyzései azonosító szerint (a Kérdésbank formátumában).
+    A hibás vagy ismeretlen sorokat kihagyja, a bejegyzés többi része betöltődik."""
+    text = (ensure(vault_path) / TOOLS_NOTE).read_text(encoding="utf-8")
+    notes: dict[str, ToolNote] = {}
+    cur: ToolNote | None = None
+    for line in _COMMENT.sub("", text).splitlines():
+        if line.startswith("## "):
+            cur = notes.setdefault(line[3:].strip(), ToolNote(id=line[3:].strip()))
+        elif cur is not None and line.lstrip().startswith("- ") and ":" in line:
+            key, _, value = line.lstrip()[2:].partition(":")
+            key, value = key.strip().lower(), value.strip()
+            if key == "típus" and value:
+                cur.kind = value.lower()
+            elif key == "felület" and value.lower() in _SURFACES:
+                cur.surfaces = _SURFACES[value.lower()]
+            elif key == "mikor":
+                cur.when_hu = value
+            elif key == "when":
+                cur.when_en = value
+            elif key == "kulcsszavak":
+                cur.keywords = [k.strip().lower() for k in value.split(";") if k.strip()]
+            elif key == "forrás" and value:
+                cur.source = value.lower()
+            elif key == "beépített":
+                cur.builtin = value.lower() in ("igen", "yes", "true")
+    return notes
+
+
+def _surface_value(surfaces: frozenset[str]) -> str:
+    return next((k for k, v in _SURFACES.items() if v == surfaces), "claude-code")
+
+
+def append_tool_notes(vault_path: str, notes: list[ToolNote]) -> None:
+    """Új bejegyzések a jegyzet végére; a már szereplő azonosítót kihagyja (soha nem ír felül)."""
+    existing = load_tool_notes(vault_path)
+    blocks = []
+    for n in notes:
+        if n.id in existing:
+            continue
+        existing[n.id] = n
+        lines = [f"## {n.id}", f"- típus: {n.kind}", f"- felület: {_surface_value(n.surfaces)}"]
+        if n.builtin:
+            lines.append("- beépített: igen")
+        lines += [f"- mikor: {n.when_hu}", f"- when: {n.when_en}",
+                  f"- kulcsszavak: {'; '.join(n.keywords)}", f"- forrás: {n.source}"]
+        blocks.append("\n".join(lines))
+    if not blocks:
+        return
+    path = root(vault_path) / TOOLS_NOTE
+    text = path.read_text(encoding="utf-8")
+    sep = "" if text.endswith("\n\n") else ("\n" if text.endswith("\n") else "\n\n")
+    with path.open("a", encoding="utf-8") as f:
+        f.write(sep + "\n\n".join(blocks) + "\n")

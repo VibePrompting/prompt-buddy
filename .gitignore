@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+build/
+dist/
+*.spec
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Helyi adatok és titkok: soha ne kerüljenek a repóba.
+# (A valódi beállítás, napló és kulcs a %APPDATA%\PromptBuddy mappában és a Windows
+# Hitelesítőadat-kezelőben van, nem a projektben; ezek a sorok a véletlen másolatok ellen védenek.)
+.env
+.env.*
+*.key
+*.pem
+config.json
+config.hibas-*.json
+naplo/
+logs/
+*.jsonl
+*.log
+jev_osszevetes.md
+
+# Szerkesztő és operációs rendszer
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+config.backup-*.json
+haiku55_osszevetes.*
+app.lock
+
+# AI-asszisztens munkafájljai (helyi munkanapló, nem a projekt része)
+.superpowers/
+.claude/
