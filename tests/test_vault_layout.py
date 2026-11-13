@@ -113,9 +113,99 @@ def test_folders() -> None:
     check("context and projects under 'Context/Projects'", (base / "Context" / "Projects").is_dir())
 
 
+HU_LETTERS = set("áéíóöőúüűÁÉÍÓÖŐÚÜŰ")
+
+
+def hungarian(text: str) -> str:
+    return "".join(sorted({c for c in text if c in HU_LETTERS}))
+
+
+def test_starter_content() -> None:
+    print("Starter content")
+    set_ui("en")
+    p = new_vault()
+    vault.ensure(str(p))
+    base = p / EN_ROOT
+    for rel in ("Context/About me.md", "Context/About Prompt Buddy.md"):
+        txt = (base / rel).read_text(encoding="utf-8")
+        check(f"English vault: {rel} is English", not hungarian(txt), hungarian(txt))
+    bank_txt = (base / "Question bank.md").read_text(encoding="utf-8")
+    no_kw = "\n".join(ln for ln in bank_txt.splitlines() if not ln.lstrip().startswith("- keywords:"))
+    check("English vault: question bank is English (keywords may be bilingual)", not hungarian(no_kw),
+          hungarian(no_kw))
+    bank = vault.load_bank(str(p))
+    check("English bank parses and keeps the 5 ids",
+          [i.id for i in bank] == ["cel", "kozonseg", "formatum", "terjedelem", "hatter"]
+          and all(i.question and i.options and i.keywords for i in bank), str([i.id for i in bank]))
+    check("English bank keywords include Hungarian ones", any("készíts" in i.keywords for i in bank))
+    (base / "Question bank.md").write_text(
+        "## x\n- kérdés: Mi?\n- mikor: mindig\n- opciók: a; b\n- kulcsszavak: k\n", encoding="utf-8")
+    check("bank with Hungarian keys in an English vault parses",
+          [(i.question, i.options) for i in vault.load_bank(str(p))] == [("Mi?", ["a", "b"])])
+    set_ui("hu")
+    h = new_vault()
+    (vault.root(str(h)) / "Kérdésbank.md").parent.mkdir(parents=True, exist_ok=True)
+    (vault.root(str(h)) / "Kérdésbank.md").write_text(
+        "## x\n- question: What?\n- when: always\n- options: a; b\n- keywords: k\n", encoding="utf-8")
+    check("bank with English keys in a Hungarian vault parses",
+          [(i.question, i.options) for i in vault.load_bank(str(h))] == [("What?", ["a", "b"])])
+    set_ui("en")
+    ms = {m.id: m for m in modes.load(str(p))}
+    ids = ["altalanos", "kodolas", "iskola", "uzleti", "elemzes", "dokumentacio", "marketing", "loop"]
+    check("English modes load with the same ids", list(ms) == ids, str(list(ms)))
+    check("English modes have methods", all(ms[i].methods for i in ids[1:]),
+          str([i for i in ids[1:] if not ms[i].methods]))
+    mode_txt = "".join(f.read_text(encoding="utf-8") for f in (base / "Modes").glob("*.md"))
+    check("English mode notes are English", not hungarian(mode_txt), hungarian(mode_txt))
+    check("English mode note uses mode_id", "mode_id: kodolas" in mode_txt)
+    card = vault.create_project_card(str(p), "Proj")
+    check("English project card is English", not hungarian(card.read_text(encoding="utf-8")))
+    card.write_text("---\npb_mode: elemzes\n---\n# Proj\n", encoding="utf-8")
+    check("pb_mode read", modes.project_mode(str(p), "Proj") == "elemzes")
+    card.write_text("---\npb_mod: iskola\n---\n# Proj\n", encoding="utf-8")
+    check("pb_mod still read", modes.project_mode(str(p), "Proj") == "iskola")
+    for lang_, lay in (("hu", vault.HU), ("en", vault.EN)):
+        set_ui(lang_)
+        v = new_vault()
+        vault.ensure(str(v))
+        txt = (vault.root(str(v)) / lay.context / lay.about_pb).read_text(encoding="utf-8").lower()
+        check(f"about-PB card is neutral ({lang_})", "fejleszti" not in txt and "develop" not in txt, txt[:120])
+
+
+def test_cross_language() -> None:
+    print("Prompt / UI language differs from the vault language")
+    import analyzer
+    import i18n
+    set_ui("en")
+    p = new_vault()
+    bank = vault.load_bank(str(p))
+    qs = analyzer.questions("Készíts egy rövid összefoglalót a jelentésről", bank,
+                            {"mode": "offline"}, [], "", "", "hu")["questions"]
+    check("English vault + Hungarian prompt offline: Hungarian questions",
+          qs and all(hungarian(q["question"]) for q in qs), str([q["question"] for q in qs]))
+    h = new_vault(HU_ROOT)
+    (vault.root(str(h)) / "Kérdésbank.md").write_text(
+        "## cel\n- kérdés: Saját kérdés?\n- opciók: a; b\n- kulcsszavak: zzz\n", encoding="utf-8")
+    qs = analyzer.questions("Készíts egy rövid összefoglalót", vault.load_bank(str(h)),
+                            {"mode": "offline"}, [], "", "", "hu")["questions"]
+    check("Hungarian vault: the user's own Hungarian question is kept", [q["question"] for q in qs] == ["Saját kérdés?"],
+          str([q["question"] for q in qs]))
+    ms = {m.id: m for m in modes.load(str(p))}
+    try:
+        i18n.set_language("hu")
+        check("Hungarian UI shows Hungarian names for built-in modes in an English vault",
+              i18n.mode_title("kodolas", ms["kodolas"].title) == "Kódolás és automatizálás",
+              i18n.mode_title("kodolas", ms["kodolas"].title))
+        check("custom mode keeps its note name", i18n.mode_title("sajat", "Saját mód") == "Saját mód")
+    finally:
+        i18n.set_language("en")
+
+
 def main() -> int:
     test_resolution()
     test_folders()
+    test_starter_content()
+    test_cross_language()
     print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
     return 0 if not FAILS else 1
 

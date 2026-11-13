@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import templates_en
 import vault
 
 MODES_DIR = "Módok"
@@ -69,7 +70,7 @@ def _methods(body: str) -> list[tuple[str, str]]:
     out, inside = [], False
     for ln in body.splitlines():
         if ln.startswith("## "):
-            inside = ln[3:].strip().lower().startswith("módszertan")
+            inside = ln[3:].strip().lower().startswith(("módszertan", "method"))
             continue
         if inside and ln.lstrip().startswith("- ") and "|" in ln:
             name, _, sentence = ln.lstrip()[2:].partition("|")
@@ -82,14 +83,17 @@ def ensure(vault_path: str) -> Path:
     base = vault.ensure(vault_path) / vault.layout(vault_path).modes
     base.mkdir(exist_ok=True)
     date = time.strftime("%Y-%m-%d")
-    for mid, (title, icon, body) in DEFAULT_MODES.items():
+    en = vault.layout(vault_path).lang == "en"
+    for mid, (title, icon, body) in (templates_en.MODES if en else DEFAULT_MODES).items():
         path = base / f"{title}.md"
         if not path.exists():
-            path.write_text(
-                "---\ntags: [prompt-buddy, mod]\n"
-                f"created: {date}\n{vault.author_line()}aliases: [Mód: {title}]\n"
-                f"tipus: hatter\nmod_id: {mid}\nmod_ikon: {icon}\n---\n"
-                f"# {title}\n\n{body.strip()}\n", encoding="utf-8")
+            if en:
+                head = (f"---\ntags: [prompt-buddy, mode]\ncreated: {date}\n{vault.author_line('en')}"
+                        f"aliases: [Mode: {title}]\ntype: background\nmode_id: {mid}\nmode_icon: {icon}\n---\n")
+            else:
+                head = (f"---\ntags: [prompt-buddy, mod]\ncreated: {date}\n{vault.author_line()}"
+                        f"aliases: [Mód: {title}]\ntipus: hatter\nmod_id: {mid}\nmod_ikon: {icon}\n---\n")
+            path.write_text(f"{head}# {title}\n\n{body.strip()}\n", encoding="utf-8")
     return base
 
 
@@ -106,11 +110,12 @@ def load(vault_path: str) -> list[Mode]:
         except OSError:
             continue
         meta = _front(raw)
-        mid = meta.get("mod_id") or re.sub(r"\W+", "_", path.stem.lower())
+        mid = meta.get("mod_id") or meta.get("mode_id") or re.sub(r"\W+", "_", path.stem.lower())
         if mid == GENERAL:
             continue
         body = vault._card_body(raw)
-        modes[mid] = Mode(mid, path.stem, meta.get("mod_ikon", "•"), body, _methods(body))
+        modes[mid] = Mode(mid, path.stem, meta.get("mod_ikon") or meta.get("mode_icon") or "•", body,
+                          _methods(body))
     order = [GENERAL] + [m for m in DEFAULT_MODES if m in modes] + \
             [m for m in modes if m != GENERAL and m not in DEFAULT_MODES]
     return [modes[m] for m in order]
@@ -124,7 +129,8 @@ def project_mode(vault_path: str, project: str) -> str:
         path = vault.project_card(vault_path, project)
         if not path.exists():
             return ""
-        value = _front(path.read_text(encoding="utf-8")).get("pb_mod", "")
+        meta = _front(path.read_text(encoding="utf-8"))
+        value = meta.get("pb_mod") or meta.get("pb_mode") or ""
         return value.split("#")[0].strip()      # YAML-megjegyzés nélkül
     except OSError:
         return ""

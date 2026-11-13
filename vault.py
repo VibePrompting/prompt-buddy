@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import config
+import templates_en
 from tools_default import DEFAULT_TOOLS_NOTE
 
 CONTEXT_MAX_CHARS = 8000   # ennyi kontextus megy az elemzőnek (költség / késleltetés)
@@ -122,11 +123,9 @@ tipus: hatter
 ---
 # A Prompt Buddyról
 
-A felhasználó maga fejleszti a Prompt Buddyt: egy Windows asztali prompt-segédet
-(Python + PySide6), ami a Claude desktop app beviteli doboza fölött fut, kérdez, pontoz és
-javított promptot ír. A célja, működése és architektúrája ismert, a „Prompt Buddy” projekt
-MOC-jában le van írva. Ha egy prompt a Prompt Buddyról szól, a projekt háttere ismert:
-ne kérdezz rá a céljára, elvére vagy arra, hogy mi ez.
+A Prompt Buddy az a prompt-segéd, amelyben a felhasználó éppen gépel: a Claude beviteli
+doboza fölött fut, pontozza a promptot, tisztázó kérdéseket tesz fel és javításokat javasol.
+Nem része a felhasználó feladatának: ne kérdezz rá, mi a Prompt Buddy vagy mire való.
 """
 
 DEFAULT_BANK = """\
@@ -183,10 +182,11 @@ class Item:
     keywords: list[str] = field(default_factory=list)
 
 
-def author_line() -> str:
-    """A jegyzetek „felelos:” fejlécsora a beállított szerzővel; üres szerzőnél üres szöveg."""
+def author_line(lang: str = "hu") -> str:
+    """A jegyzetek szerző-sora („felelos:” / „author:”) a beállított szerzővel; üres szerzőnél üres."""
     name = str(config.load().get("author") or "").strip()
-    return f"felelos: {name}\n" if name else ""
+    key = "author" if lang == "en" else "felelos"
+    return f"{key}: {name}\n" if name else ""
 
 
 def root(vault_path: str) -> Path:
@@ -194,6 +194,9 @@ def root(vault_path: str) -> Path:
 
 
 def _templates(lang: str) -> dict[str, str]:
+    if lang == "en":
+        return {"bank": templates_en.BANK, "tools": DEFAULT_TOOLS_NOTE, "about_me": templates_en.ABOUT_ME,
+                "about_pb": templates_en.ABOUT_PB, "project": templates_en.PROJECT_CARD}
     return {"bank": DEFAULT_BANK, "tools": DEFAULT_TOOLS_NOTE, "about_me": DEFAULT_ABOUT_ME,
             "about_pb": DEFAULT_ABOUT_PB, "project": DEFAULT_PROJECT_CARD}
 
@@ -213,7 +216,7 @@ def ensure(vault_path: str) -> Path:
                          (Path(lay.context) / lay.about_pb, tpl["about_pb"])):
         path = base / rel
         if not path.exists():
-            path.write_text(content.replace("{date}", date).replace("{felelos}", author_line()),
+            path.write_text(content.replace("{date}", date).replace("{felelos}", author_line(lay.lang)),
                             encoding="utf-8")
     return base
 
@@ -256,7 +259,7 @@ def create_project_card(vault_path: str, project: str) -> Path:
     if not path.exists():
         path.write_text(_templates(layout(vault_path).lang)["project"]
                         .replace("{date}", time.strftime("%Y-%m-%d"))
-                        .replace("{felelos}", author_line()).replace("{name}", project), encoding="utf-8")
+                        .replace("{felelos}", author_line(layout(vault_path).lang)).replace("{name}", project), encoding="utf-8")
     return path
 
 
@@ -283,7 +286,16 @@ def load_context(vault_path: str, project: str = "", max_chars: int = CONTEXT_MA
 
 
 def load_bank(vault_path: str) -> list[Item]:
-    text = (ensure(vault_path) / layout(vault_path).bank).read_text(encoding="utf-8")
+    return parse_bank((ensure(vault_path) / layout(vault_path).bank).read_text(encoding="utf-8"))
+
+
+def default_bank_hu() -> dict[str, Item]:
+    """A magyar alap-kérdésbank azonosító szerint (angol vaultnál a magyar prompt ezt kapja)."""
+    return {i.id: i for i in parse_bank(DEFAULT_BANK)}
+
+
+def parse_bank(text: str) -> list[Item]:
+    """Kérdésbank-jegyzet tételei; magyar és angol mezőneveket is elfogad."""
     items: list[Item] = []
     cur: Item | None = None
     for line in text.splitlines():
@@ -293,13 +305,13 @@ def load_bank(vault_path: str) -> list[Item]:
         elif cur is not None and line.lstrip().startswith("- ") and ":" in line:
             key, _, value = line.lstrip()[2:].partition(":")
             key, value = key.strip().lower(), value.strip()
-            if key == "kérdés":
+            if key in ("kérdés", "question"):
                 cur.question = value
-            elif key == "mikor":
+            elif key in ("mikor", "when"):
                 cur.when = value
-            elif key == "opciók":
+            elif key in ("opciók", "options"):
                 cur.options = [o.strip() for o in value.split(";") if o.strip()]
-            elif key == "kulcsszavak":
+            elif key in ("kulcsszavak", "keywords"):
                 cur.keywords = [k.strip().lower() for k in value.split(";") if k.strip()]
     return [i for i in items if i.question]
 

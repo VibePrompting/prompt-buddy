@@ -55,8 +55,19 @@ _MODE_EN = {
 }
 
 
+# a beépített módok magyar neve (magyar felületen angol vaultban is így jelenjen meg)
+_MODE_HU = {"altalanos": "Általános", "kodolas": "Kódolás és automatizálás",
+            "iskola": "Iskola és egyetem", "uzleti": "Üzleti kommunikáció",
+            "elemzes": "Elemzés és döntés-előkészítés", "dokumentacio": "Dokumentáció és tudásbázis",
+            "marketing": "Marketing és kreatív tartalom", "loop": "Loop engineer"}
+
+
 def mode_title(mode_id: str, title: str) -> str:
-    return _MODE_EN[mode_id][0] if _lang == "en" and mode_id in _MODE_EN else title
+    if _lang == "en" and mode_id in _MODE_EN:
+        return _MODE_EN[mode_id][0]
+    if _lang == "hu" and mode_id in _MODE_HU:
+        return _MODE_HU[mode_id]
+    return title
 
 
 def mode_desc(mode_id: str, desc: str) -> str:

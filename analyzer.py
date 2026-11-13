@@ -45,7 +45,7 @@ QUESTIONS_SYSTEM = (
     "You are a prompt analyst. You get a prompt, a question bank, CONTEXT about the user and "
     "their projects, the selected MODE, and the ANSWERED QUESTIONS. "
     "Find the gaps that would hurt the answer most for this specific prompt, and rank them by "
-    "impact. The question bank and the 'Mire figyelj' (what to watch for) part of the MODE are a "
+    "impact. The question bank and the 'Mire figyelj' / 'What to watch for' part of the MODE are a "
     "starting point; for a gap specific to this prompt ask a custom question (id = \"egyedi\"). "
     "Ask for situational, private information (deadline, who will read it, what is at stake, what "
     "they have already tried), not for common knowledge. "
@@ -425,6 +425,12 @@ _EN_BANK = {
 def _localized_bank(bank: list[Item], language: str) -> list[Item]:
     """Angol promptnál angol kérdések és kulcsszavak; vegyesnél a kulcsszavak uniója
     (a kérdés magyar marad); magyarnál és bizonytalannál a vaultbeli tételek."""
+    if language == "hu":
+        # angol vault magyar prompttal: a beépített kérdések magyarul (a saját magyar tételek maradnak)
+        hu = vault.default_bank_hu()
+        return [Item(i.id, hu[i.id].question, hu[i.id].when, list(hu[i.id].options),
+                     hu[i.id].keywords + [k for k in i.keywords if k not in hu[i.id].keywords])
+                if i.id in hu and lang.detect(i.question) == "en" else i for i in bank]
     if language not in ("en", "mixed"):
         return bank
     out = []
