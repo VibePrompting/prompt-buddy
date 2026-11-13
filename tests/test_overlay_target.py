@@ -97,7 +97,7 @@ def test_llm_complete() -> None:
             check(name, got == want, repr(got))
         check(f"max_tokens = {completer.COMPLETE_MAX_TOKENS}, hívástípus: complete",
               fake.calls[-1] == {"max_tokens": completer.COMPLETE_MAX_TOKENS, "kind": "complete"})
-        check("a rendszerprompt kéri az utolsó szó ismétlését", "UTOLSÓ" in completer.COMPLETE_SYSTEM)
+        check("a rendszerprompt kéri az utolsó szó ismétlését", "LAST WORD" in completer.COMPLETE_SYSTEM)
     finally:
         analyzer._ask_full = orig
 

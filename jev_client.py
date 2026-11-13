@@ -102,8 +102,8 @@ def ping(timeout: float = 6.0) -> tuple[bool, str]:
     import time as _t
     t0 = _t.time()
     try:
-        ans = system_one("Írj egy rövid levelet.", {"ok": {
-            "type": "noul", "instructions": "Kér-e a szöveg valamilyen írásos feladatot?"}},
+        ans = system_one("Write a short letter.", {"ok": {
+            "type": "noul", "instructions": "Does the text ask for some written task?"}},
             timeout=timeout)
     except JevError as exc:
         return False, str(exc)
