@@ -1,7 +1,7 @@
-"""A skill-ajánló kulcsszó-jegyzetének alaptartalma (`50 Prompt Buddy/Skill-ajánló.md`).
+"""Default content of the skill suggestions keyword note (`Skill-ajánló.md` / `Skill suggestions.md`).
 
-A vault.ensure() csak akkor írja ki, ha a jegyzet még nincs meg; utána a felhasználóé.
-A „mikor/when” és a kulcsszavak a skillek leírásából, kézzel megfogalmazva (2026-11-13).
+vault.ensure() writes it only if the note does not exist yet; afterwards it belongs to the user.
+The "mikor/when" sentences and the keywords were written by hand from the skills' descriptions (2026-11-13).
 """
 
 DEFAULT_TOOLS_NOTE = """\
@@ -428,14 +428,14 @@ in the prompt), `builtin: yes` (part of Claude Code, not installed separately),
 Edit freely; the app never overwrites existing entries, it only appends new ones at the end.
 """
 
-# magyar mezőnév-sor eleje -> angol (a "mikor" és a "when" sor marad)
+# start of a Hungarian field-name line -> English (the "mikor" and "when" lines stay)
 _EN_KEYS = (("- típus:", "- type:"), ("- felület: mind", "- surface: all"), ("- felület:", "- surface:"),
             ("- kulcsszavak:", "- keywords:"), ("- forrás: kézi", "- source: manual"),
             ("- forrás: generált", "- source: generated"), ("- beépített: igen", "- builtin: yes"))
 
 
 def default_tools_note(lang: str) -> str:
-    """Az alapjegyzet a vault nyelvén: angolul angol fejléc és mezőnevek, ugyanazok a bejegyzések."""
+    """The default note in the vault's language: in English, English header and field names, same entries."""
     if lang != "en":
         return DEFAULT_TOOLS_NOTE
     entries = DEFAULT_TOOLS_NOTE[DEFAULT_TOOLS_NOTE.index("\n## "):]

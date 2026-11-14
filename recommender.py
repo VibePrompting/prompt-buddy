@@ -1,14 +1,14 @@
-"""Skill-, agent- és parancsajánló: melyik telepített elem illik a készülő prompthoz.
+"""Skill, agent and command suggestions: which installed item fits the prompt being written.
 
-Helyben, API nélkül, ms alatt (a gépelés közbeni rövid szünetben fut). Az egyezés a
-relevance.py tövesítésére épül, a vault `Skill-ajánló.md` kétnyelvű kulcsszavaival:
-  - egy kulcsszó (több szavas is) akkor talál, ha minden töve megvan a promptban; két tő
-    egyezik, ha azonos, vagy (legalább 4 betűnél) az egyik a másik eleje – így a magyar ragos
-    alak is talál („ötletem” ~ „ötlet”, „funkciót” ~ „funkció”);
-  - a pontszám a lefedett, különböző prompt-tövek száma (a rokon kulcsszavak nem duplázódnak),
-    plusz a leírás szavai negyed ponttal (legfeljebb 1);
-  - ajánlás csak legalább REC_MIN_SCORE ponttól és legalább egy kulcsszó-találattal; holtversenynél
-    a jegyzetbeli sorrend dönt.
+Local, no API, under a millisecond (runs in the short typing pause). Matching builds on the
+stemming of relevance.py and the bilingual keywords of the vault's skill note:
+  - a keyword (also multi-word) matches when all its stems are in the prompt; two stems
+    match if equal, or (from 4 letters) one is the start of the other – so Hungarian inflected
+    forms match too („ötletem” ~ „ötlet”, „funkciót” ~ „funkció”);
+  - the score is the number of distinct prompt stems covered (related keywords do not count
+    twice), plus the description's words at a quarter point each (at most 1);
+  - a suggestion needs at least REC_MIN_SCORE points and at least one keyword hit; on a tie
+    the order in the note decides.
 """
 
 from __future__ import annotations
@@ -22,8 +22,8 @@ from vault import ToolNote
 
 REC_MIN_SCORE = 2.0
 DESC_WEIGHT, DESC_MAX = 0.25, 1.0
-MIN_PREFIX = 4           # ennél rövidebb tőnél csak a pontos egyezés számít
-MIN_QUERY_TERMS = 2      # ennél kevesebb tartalmi szónál nincs ajánlás
+MIN_PREFIX = 4           # for stems shorter than this only an exact match counts
+MIN_QUERY_TERMS = 2      # no suggestion below this many content words
 _VOWELS = "aáeéiíoóöőuúüű"
 
 
@@ -36,7 +36,7 @@ class Candidate:
     when_hu: str
     when_en: str
     description: str
-    keywords: tuple[frozenset[str], ...]   # kulcsszavanként a tövek (üres kulcsszó nélkül, egyedi)
+    keywords: tuple[frozenset[str], ...]   # stems per keyword (no empty keyword, unique)
     desc_terms: frozenset[str]
 
 
@@ -53,7 +53,7 @@ class Recommendation:
 
 
 def surface_of(target: str) -> str:
-    """A tracker célfelület-nevéből: "claude-code" | "claude-ai" | "" (nem ajánlunk)."""
+    """From the tracker's target name: "claude-code" | "claude-ai" | "" (no suggestions)."""
     if target.startswith("Claude Code"):
         return "claude-code"
     if target in ("Claude desktop", "claude.ai"):
@@ -62,8 +62,8 @@ def surface_of(target: str) -> str:
 
 
 def candidates(tools: list[Tool], notes: dict[str, ToolNote]) -> list[Candidate]:
-    """A felfedezett elemek (jegyzettel vagy anélkül) és a beépített jegyzet-elemek; a jegyzet
-    sorrendjében, utána a jegyzet nélküliek. Felfedezetlen, nem beépített jegyzet kimarad."""
+    """The discovered items (with or without a note) and the built-in note items, in the note's
+    order, then those without a note. A note item that is neither discovered nor built in is left out."""
     by_id = {t.id: t for t in tools}
     order = [i for i, n in notes.items() if i in by_id or n.builtin] + [t.id for t in tools if t.id not in notes]
     out: list[Candidate] = []
@@ -89,7 +89,7 @@ def _match(a: str, b: str) -> bool:
 
 
 def _covered(stems: frozenset[str], query: set[str]) -> set[str]:
-    """A kulcsszó által lefedett prompt-tövek; üres, ha a kulcsszó valamelyik töve hiányzik."""
+    """The prompt stems a keyword covers; empty if any stem of the keyword is missing."""
     hit: set[str] = set()
     for s in stems:
         found = {q for q in query if _match(s, q)}
@@ -133,15 +133,15 @@ def recommend(prompt: str, cands: list[Candidate], surface: str, skip: set[str])
 
 
 def why(rec: Recommendation) -> str:
-    """Egy soros magyarázat a felület nyelvén; ha nincs, a leírás első mondata."""
+    """A one-line reason in the interface language; if there is none, the description's first sentence."""
     text = rec.when_en if i18n.current() == "en" else rec.when_hu
     text = text or rec.when_hu or rec.when_en
     return text or rec.description.split(". ")[0].strip()
 
 
 def insert_text(prompt: str, rec: Recommendation, surface: str, language: str) -> str:
-    """A prompt az ajánlással: Claude Code-ban skill/parancs → "/azonosító " az elejére;
-    agentnél és a claude.ai-on kérő mondat az elejére, a prompt nyelvén (bizonytalanul angolul)."""
+    """The prompt with the suggestion: in Claude Code a skill/command → "/id " at the start;
+    for an agent and on claude.ai a request sentence at the start, in the prompt's language (English when unsure)."""
     if surface == "claude-code" and rec.kind != "agent":
         return f"/{rec.id} {prompt}"
     name = rec.id if surface == "claude-code" else rec.name

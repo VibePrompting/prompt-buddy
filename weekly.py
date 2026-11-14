@@ -1,8 +1,8 @@
-"""Heti összefoglaló a vaultba: `50 Prompt Buddy/Heti összefoglaló/ÉÉÉÉ-Www.md`.
+"""Weekly summary in the vault: `<root>/<weekly>/YYYY-Www.md` (see vault.Layout).
 
-A helyi naplóból számol: mennyit javultak a promptok, mi volt hasznos (elfogadott javaslatok,
-megválaszolt kérdések), mit vetettél el, mennyit spórolt a prediktív szöveg, milyen gyors volt.
-Szöveget (promptokat) nem másol, csak számokat, így céges tartalom nem kerül bele.
+Computed from the local log: how much the prompts improved, what was useful (accepted
+suggestions, answered questions), what you rejected, how much the predictive text saved, how
+fast it was. Copies no text (prompts), only numbers, so no company content ends up in it.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ def week_path(vault_path: str, day: dt.date) -> Path:
 
 
 def write(vault_path: str, day: dt.date | None = None) -> Path:
-    """Az adott nap hetének összefoglalója (felülírja, ha már létezik)."""
+    """The summary of the given day's week (overwrites it if it exists)."""
     day = day or dt.date.today()
     start, end = _week_bounds(day)
     rows = journal.read_all()
@@ -114,7 +114,7 @@ def write(vault_path: str, day: dt.date | None = None) -> Path:
 
 
 def ensure_last_week(vault_path: str) -> Path | None:
-    """Indításkor: az előző hét összefoglalója, ha még nincs meg (és volt használat)."""
+    """At startup: last week's summary, if it does not exist yet (and there was usage)."""
     last = dt.date.today() - dt.timedelta(days=7)
     path = week_path(vault_path, last)
     if path.exists():
@@ -126,7 +126,7 @@ def ensure_last_week(vault_path: str) -> Path | None:
     return write(vault_path, last)
 
 
-# a jegyzet szövegei nyelvenként (a magyar a korábbi, változatlan szöveg)
+# the note's texts per language (the Hungarian one is the earlier, unchanged text)
 _T = {
     "hu": {
         "general": "általános", "unknown": "ismeretlen", "tag": "heti-osszefoglalo", "type": "tipus: export",

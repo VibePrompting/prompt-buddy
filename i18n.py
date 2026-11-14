@@ -1,13 +1,13 @@
-"""A felület nyelve (angol / magyar): ⚙ Settings → Nyelv / Language.
+"""Interface language (English / Hungarian): ⚙ Settings → Nyelv / Language.
 
-Az elsődleges célközönség angol nyelvű (2026-10-29): az alapértelmezett és a tartalék nyelv
-az angol, a magyar a második. Új nyelv: a LANGS bővítése és egy harmadik oszlop.
+The primary audience is English-speaking (2026-10-29): English is the default and the
+fallback language, Hungarian the second. New language: extend LANGS and add a third column.
 
-Csak a felületet fordítja (gombok, súgók, állapotüzenetek, beállítások, hibaüzenetek, a módok
-és szintek megjelenített neve). A kérdések, javaslatok és az átírás nyelve továbbra is a
-prompt nyelvét követi (lang.py), a vaultba írt napló és a módok jegyzetei magyarok maradnak.
+Only the interface is translated (buttons, tooltips, status messages, settings, error
+messages, the displayed names of modes and levels). Questions, suggestions and the rewrite
+still follow the prompt's language (lang.py); vault notes follow the vault's language.
 
-Használat: t("kulcs", név=érték). Hiányzó angol szövegnél a magyar jelenik meg.
+Usage: t("key", name=value). If the English text is missing, the Hungarian one is shown.
 """
 
 from __future__ import annotations
@@ -34,8 +34,8 @@ def t(key: str, **kw) -> str:
     return text.format(**kw) if kw else text
 
 
-# a módok megjelenített neve és egysoros leírása angolul (a mód-azonosító szerint);
-# a saját, vaultban létrehozott módok a jegyzet nevével jelennek meg
+# displayed English name and one-line description of the modes (by mode id);
+# the user's own modes created in the vault are shown with the note's name
 _MODE_EN = {
     "altalanos": ("General", "Everyday prompts without a special focus."),
     "kodolas": ("Coding & automation",
@@ -55,7 +55,7 @@ _MODE_EN = {
 }
 
 
-# a beépített módok magyar neve (magyar felületen angol vaultban is így jelenjen meg)
+# Hungarian names of the built-in modes (shown this way in the Hungarian UI, in an English vault too)
 _MODE_HU = {"altalanos": "Általános", "kodolas": "Kódolás és automatizálás",
             "iskola": "Iskola és egyetem", "uzleti": "Üzleti kommunikáció",
             "elemzes": "Elemzés és döntés-előkészítés", "dokumentacio": "Dokumentáció és tudásbázis",
@@ -75,7 +75,7 @@ def mode_desc(mode_id: str, desc: str) -> str:
 
 
 _S: dict[str, tuple[str, str]] = {
-    # -- általános --------------------------------------------------------------------
+    # -- general ----------------------------------------------------------------------
     "hint": ("Ctrl+Enter: küldés  ·  Esc: átadás a Claude mezőjének",
              "Ctrl+Enter: send  ·  Esc: hand over to Claude's input"),
     "placeholder": ("Írd ide a promptot…   ({hint})", "Type your prompt here…   ({hint})"),
@@ -88,7 +88,7 @@ _S: dict[str, tuple[str, str]] = {
                  "a nyelven készülnek.",
                  "Detected prompt language: {name}. Questions, suggestions and the rewrite use "
                  "this language."),
-    # -- pontozás ---------------------------------------------------------------------
+    # -- scoring ----------------------------------------------------------------------
     "dim_cel": ("Cél", "Goal"),
     "dim_kontextus": ("Kontextus", "Context"),
     "dim_szerkezet": ("Szerkezet", "Structure"),
@@ -98,7 +98,7 @@ _S: dict[str, tuple[str, str]] = {
     "fallback": ("Visszaesés a Haikura: {msg}", "Fell back to Haiku: {msg}"),
     "compare": ("Összevetés: Haiku {h} ({hms} ms) · Jev {j} ({jms} ms)",
                 "Comparison: Haiku {h} ({hms} ms) · Jev {j} ({jms} ms)"),
-    # -- javítási szintek és kategóriák -------------------------------------------------
+    # -- fix levels and categories -----------------------------------------------------
     "level_0": ("Ki", "Off"),
     "level_1": ("Csiszolás", "Polish"),
     "level_2": ("Pontosítás", "Clarify"),
@@ -128,12 +128,12 @@ _S: dict[str, tuple[str, str]] = {
     "cat_kriterium": ("siker-kritérium", "success criterion"),
     "cat_pelda": ("példa", "example"),
     "cat_ellenorzes": ("ellenőrzés", "check"),
-    # -- javaslat-buborék ------------------------------------------------------------
+    # -- suggestion bubble ------------------------------------------------------------
     "accept_tip": ("Elfogadom (Tab)", "Accept (Tab)"),
     "reject_tip": ("Elvetem (Shift+Tab); ebben a promptban nem javasolja újra",
                    "Reject (Shift+Tab); not suggested again for this prompt"),
     "at_end": ("(a végére)", "(at the end)"),
-    # -- gömb ------------------------------------------------------------------------
+    # -- orb --------------------------------------------------------------------------
     "bubble_pending": ("Prompt Buddy – milyen lett az előző válasz? Kattints.",
                        "Prompt Buddy – how was the last answer? Click."),
     # -- panel -----------------------------------------------------------------------
@@ -226,7 +226,7 @@ _S: dict[str, tuple[str, str]] = {
                            "None of the previous prompts relate to this prompt; search to see all of them."),
     "toast_saved": ("Mentve a {saved} mappába:\n{name}", "Saved to the {saved} folder:\n{name}"),
     "open_obsidian": ("Megnyitás az Obsidianban", "Open in Obsidian"),
-    # -- irányított kártya -----------------------------------------------------------
+    # -- guided card ------------------------------------------------------------------
     "g_score": ("Pontszám", "Score"),
     "g_score_empty": ("Még nincs pontszám. Írj legalább pár szót.",
                       "No score yet. Write at least a few words."),
@@ -241,11 +241,11 @@ _S: dict[str, tuple[str, str]] = {
     "g_saved": ("Mentett promptok", "Saved prompts"),
     "g_level": ("Javítás szintje", "Fix level"),
     "g_filled": ("Kontextusból kitöltve", "Filled from context"),
-    # -- tálca -----------------------------------------------------------------------
+    # -- tray -------------------------------------------------------------------------
     "weekly": ("Heti összefoglaló (eddigi hét)", "Weekly summary (this week so far)"),
     "weekly_failed": ("A heti összefoglaló nem készült el: {err}", "The weekly summary failed: {err}"),
     "quit": ("Kilépés", "Quit"),
-    # -- beállítások -------------------------------------------------------------------
+    # -- settings ---------------------------------------------------------------------
     "settings_title": ("Prompt Buddy – beállítások", "Prompt Buddy – settings"),
     "ui_lang": ("Nyelv / Language", "Nyelv / Language"),
     "ui_lang_tip": ("A felület nyelve. A kérdések, javaslatok és az átírás nyelve a prompt "
@@ -359,7 +359,7 @@ _S: dict[str, tuple[str, str]] = {
     "s_jev_needs_key": ("⚠ A Jev használatához add meg a TypeSafe API-kulcsot.",
                         "⚠ Enter the TypeSafe API key to use Jev."),
     "s_vault_missing": ("A mappa nem elérhető: {err}", "Folder not available: {err}"),
-    # -- hibák (analyzer, jev_client, tracker) ---------------------------------------
+    # -- errors (analyzer, jev_client, tracker) ---------------------------------------
     "e_no_key": ("Nincs API-kulcs megadva (⚙ Beállítások).", "No API key set (⚙ Settings)."),
     "e_bad_key": ("Érvénytelen API-kulcs (⚙ Beállítások).", "Invalid API key (⚙ Settings)."),
     "e_rate": ("Túl sok kérés, próbáld újra pár másodperc múlva.",
@@ -390,7 +390,7 @@ _S: dict[str, tuple[str, str]] = {
     "t_pasted": ("Beillesztve.", "Pasted."),
     "t_error": ("Átadási hiba: {err}", "Hand-over error: {err}"),
     "clipboard_busy": ("A vágólap foglalt.", "The clipboard is busy."),
-    # -- indítás (konzol) --------------------------------------------------------------
+    # -- startup (console) ------------------------------------------------------------
     "vault_unavailable": ("Figyelem: a vault mappa nem elérhető ({err}). Állítsd át a ⚙ Beállításokban.",
                           "Warning: the vault folder is not available ({err}). Change it in ⚙ Settings."),
     "already_running": ("A Prompt Buddy már fut (tálcaikon: szellem).",

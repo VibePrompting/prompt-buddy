@@ -1,18 +1,18 @@
-"""Gépelés közbeni kiegészítés (prediktív szöveg): halvány "ghost" folytatás, Tab = elfogad.
+"""Completion while typing (predictive text): a faint "ghost" continuation, Tab = accept.
 
-Két réteg:
-- PhraseModel: helyi, azonnali (~ms) kiegészítés a felhasználó saját szövegeiből (korábbi
-  promptok, mentett promptok, vault prompt-napló, módok, kontextuskártyák). Személyes n-gram
-  modell (uni-, bi-, trigram) + rendezett szólista prefixkereséssel (trie helyett, függőség
-  nélkül). A félbehagyott szót az előző szavak alapján fejezi be (magyar ragozott alakoknál
-  ez számít), majd ha a folytatás elég biztos, legfeljebb néhány szóval tovább is viszi.
-  Nyelvfüggetlen: a magyar és az angol (vagy vegyes) szövegből egyaránt tanul, a szövegkörnyezet
-  választja szét a nyelveket.
-- llm_complete(): AI-folytatás (a félbehagyott szó vége + legfeljebb a mondat vége), rövid
-  gépelési szünet után; ha megjön, felváltja a helyi javaslatot.
+Two layers:
+- PhraseModel: local, instant (~ms) completion from the user's own texts (earlier prompts,
+  saved prompts, the vault prompt log, modes, context cards). A personal n-gram model (uni-,
+  bi-, trigram) plus a sorted word list with prefix search (instead of a trie, no dependency).
+  It finishes the half-typed word from the previous words (this matters for Hungarian
+  inflected forms), then, if the continuation is certain enough, carries on for a few words.
+  Language-independent: it learns from Hungarian and English (or mixed) text alike; the
+  context separates the languages.
+- llm_complete(): AI continuation (the end of the half-typed word + at most the end of the
+  sentence) after a short typing pause; when it arrives it replaces the local suggestion.
 
-Kiindulópont: deep-research riport (2026-10-14) 1. javaslata (személyes n-gram + trie, a Gmail
-Smart Compose / Presage mintájára, megbízhatósági küszöbbel).
+Starting point: proposal 1 of the deep-research report (2026-10-14) (personal n-gram + trie,
+modelled on Gmail Smart Compose / Presage, with a confidence threshold).
 """
 
 from __future__ import annotations
@@ -28,15 +28,15 @@ import journal
 import lang
 import vault
 
-# szavak (betű/szám, kötőjeles és aposztrófos alakokkal: "e-mail", "don't") és írásjelek
+# words (letters/digits, with hyphenated and apostrophe forms: "e-mail", "don't") and punctuation
 TOKEN = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*|[.,!?;:]", re.UNICODE)
 PUNCT = frozenset(".,!?;:")
 SENTENCE_END = frozenset(".!?")
-MIN_WORD = 3                 # ennél rövidebb szót nem ajánlunk kiegészítésként
-MAX_PHRASE_WORDS = 4         # a szó befejezése után legfeljebb ennyi szóval folytatja
-PHRASE_MIN_COUNT = 2         # a folytatás legalább ennyiszer forduljon elő…
-PHRASE_MIN_CONF = 0.6        # …és a környezet után legalább ekkora arányban kövesse
-BOUNDARY_MIN_COUNT = 3       # szóhatáron (új szó elején) szigorúbb: nincs begépelt betű, ami szűkít
+MIN_WORD = 3                 # shorter words are not suggested as completions
+MAX_PHRASE_WORDS = 4         # after finishing the word, continues with at most this many words
+PHRASE_MIN_COUNT = 2         # the continuation must occur at least this many times…
+PHRASE_MIN_CONF = 0.6        # …and follow the context at least at this rate
+BOUNDARY_MIN_COUNT = 3       # stricter at a word boundary (start of a new word): no typed letters narrow it down
 BOUNDARY_MIN_CONF = 0.7
 
 COMPLETE_SYSTEM = (
@@ -59,21 +59,21 @@ def tokenize(text: str) -> list[str]:
 
 
 class PhraseModel:
-    """Személyes n-gram modell; háttérszálon épül fel, minden elküldött prompttal bővül."""
+    """Personal n-gram model; built on a background thread, extended with every sent prompt."""
 
     def __init__(self) -> None:
         self._uni: Counter[str] = Counter()
         self._bi: dict[str, Counter[str]] = defaultdict(Counter)
         self._tri: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
-        self._surface: dict[str, Counter[str]] = defaultdict(Counter)   # kisbetűs -> írott alakok
-        self._keys: list[str] = []          # rendezett szólista a prefixkereséshez
+        self._surface: dict[str, Counter[str]] = defaultdict(Counter)   # lower case -> written forms
+        self._keys: list[str] = []          # sorted word list for prefix search
         self._dirty = False
         self._lock = threading.Lock()
 
-    # -- tanulás --------------------------------------------------------------
+    # -- learning ---------------------------------------------------------------
     def add_text(self, text: str) -> None:
-        """Soronként tanul (a sortörés új kontextust kezd: a táblázat- és listasorok,
-        a jegyzetek egyes sorai nem folynak össze egy mondattá)."""
+        """Learns line by line (a line break starts a new context: table and list rows and the
+        lines of notes do not run together into one sentence)."""
         if not text:
             return
         with self._lock:
@@ -113,13 +113,13 @@ class PhraseModel:
         for t in texts:
             self.add_text(t)
 
-    # -- lekérdezés -----------------------------------------------------------
+    # -- lookup -----------------------------------------------------------------
     def count(self, word: str) -> int:
         with self._lock:
             return self._uni.get(word.lower(), 0)
 
     def _prefixed(self, low: str) -> list[str]:
-        """A `low`-val kezdődő ismert szavak (rendezett lista + bináris keresés)."""
+        """Known words starting with `low` (sorted list + binary search)."""
         if self._dirty:
             self._keys = sorted(self._uni)
             self._dirty = False
@@ -131,7 +131,7 @@ class PhraseModel:
         return out
 
     def _p(self, ctx: list[str], w: str) -> float:
-        """Interpolált valószínűség: trigram, bigram, unigram (egyszerű, robusztus)."""
+        """Interpolated probability: trigram, bigram, unigram (simple, robust)."""
         p = 0.0
         if len(ctx) >= 2 and (d := self._tri.get((ctx[-2], ctx[-1]))):
             p += 0.6 * d[w] / sum(d.values())
@@ -145,7 +145,7 @@ class PhraseModel:
         return forms.most_common(1)[0][0] if forms else w
 
     def _extend(self, ctx: list[str], min_count: int, min_conf: float, leading_space: bool) -> str:
-        """A biztos folytatás (legfeljebb MAX_PHRASE_WORDS szó), mondatvégi írásjelnél megáll."""
+        """The certain continuation (at most MAX_PHRASE_WORDS words); stops at sentence-ending punctuation."""
         out, words = "", 0
         ctx = list(ctx)
         while words < MAX_PHRASE_WORDS:
@@ -164,12 +164,12 @@ class PhraseModel:
                 out += (" " if out or leading_space else "") + self._surface_of(nxt)
                 words += 1
             ctx.append(nxt)
-            # a második szótól már a "normál" küszöb is elég
+            # from the second word the "normal" threshold is enough
             min_count, min_conf = PHRASE_MIN_COUNT, PHRASE_MIN_CONF
         return out
 
     def complete(self, prefix: str) -> str:
-        """Csak a szó befejezése környezet nélkül (a régi szókincs-viselkedés)."""
+        """Only finishing the word, without context (the old vocabulary behaviour)."""
         low = prefix.lower()
         if len(low) < 2:
             return ""
@@ -179,13 +179,13 @@ class PhraseModel:
                 return ""
             best = max(cands, key=lambda w: (self._uni[w], -len(w)))
             if self._uni.get(low, 0) * 2 >= self._uni[best]:
-                return ""          # a begépelt rész önmagában is gyakori szó
+                return ""          # the typed part is itself a common word
             return _match_case(prefix, self._surface_of(best)[len(low):])
 
     def predict(self, text: str) -> str:
-        """A ghost-szöveg a szöveg végéhez: a félbehagyott szó befejezése (az előző szavak
-        alapján), majd ha biztos, a kifejezés folytatása; szóhatáron csak a biztos folytatás.
-        Üres, ha nincs elég biztos javaslat."""
+        """The ghost text for the end of the text: finishing the half-typed word (from the previous
+        words), then, if certain, continuing the phrase; at a word boundary only the certain
+        continuation. Empty if there is no suggestion certain enough."""
         if not text or not text.strip():
             return ""
         tail = text[-400:]
@@ -198,7 +198,7 @@ class PhraseModel:
                 if not cands:
                     return ""
                 best = max(cands, key=lambda w: (self._p(toks, w), self._uni[w], -len(w)))
-                # a begépelt rész maga is (legalább ilyen valószínű) szó: nem erőltetjük a hosszabbat
+                # the typed part is itself a word (at least as likely): do not force the longer one
                 if low in self._uni and self._p(toks, low) >= self._p(toks, best):
                     rest = ""
                     best = low
@@ -207,45 +207,46 @@ class PhraseModel:
                 return rest + self._extend(toks + [best], PHRASE_MIN_COUNT, PHRASE_MIN_CONF, True) \
                     if rest else ""
             if not tail[-1].isspace():
-                return ""          # írásjel után közvetlenül nem (pl. "." után még jöhet szóköz)
+                return ""          # not right after punctuation (e.g. after "." a space may still come)
             toks = [t.lower() for t in tokenize(tail)]
             if not toks or toks[-1] in SENTENCE_END:
-                return ""          # új mondat elejét nem találgatjuk
+                return ""          # do not guess the start of a new sentence
             return self._extend(toks, BOUNDARY_MIN_COUNT, BOUNDARY_MIN_CONF, False)
 
 
 def _match_case(typed: str, rest: str) -> str:
-    """A folytatás a begépelt rész kis/nagybetűjéhez igazodik (CSUPA NAGY → nagy folytatás)."""
+    """The continuation follows the case of the typed part (ALL CAPS → upper-case continuation)."""
     return rest.upper() if typed.isupper() and len(typed) > 1 else rest
 
 
 def current_word(text: str) -> str:
-    """A szöveg végén félbehagyott szó (üres, ha szóközre vagy írásjelre végződik)."""
+    """The half-typed word at the end of the text (empty if it ends with a space or punctuation)."""
     m = re.search(r"[^\W\d_]+$", text, re.UNICODE)
     return m.group(0) if m else ""
 
 
-COMPLETE_MAX_TOKENS = 60    # 2026-10-31: 40-nél a hívások 39%-a szó közepén szakadt meg
-MAX_ECHO_WORDS = 8          # a modell legfeljebb ennyi szót ismételhet meg a szöveg végéről
-ECHO_TAIL_WORDS = 40        # laza ismétlésnél a szöveg ennyi utolsó szavával vetjük össze a választ
-ECHO_HEAD_WORDS = 6         # a válasz ennyi első szava dönti el, hogy ismétlés-e
-ECHO_MIN_HITS = 3           # legalább ennyi tartalmas szó
-ECHO_MIN_SHARE = 0.6        # és a tartalmas szavak legalább ekkora része szerepel már a szövegben
-ECHO_WORD_RATIO = 0.75      # két szó ennyi hasonlóságnál számít azonosnak ("model" / "modell")
+COMPLETE_MAX_TOKENS = 60    # 2026-10-31: at 40, 39% of the calls stopped mid-word
+MAX_ECHO_WORDS = 8          # the model may repeat at most this many words from the end of the text
+ECHO_TAIL_WORDS = 40        # for a loose repetition the answer is compared with this many last words of the text
+ECHO_HEAD_WORDS = 6         # this many first words of the answer decide whether it is a repetition
+ECHO_MIN_HITS = 3           # at least this many content words
+ECHO_MIN_SHARE = 0.6        # and at least this share of the content words is already in the text
+ECHO_WORD_RATIO = 0.75      # two words count as the same at this similarity ("model" / "modell")
 _WORD = re.compile(r"[^\W_]+(?:[-'’][^\W_]+)*", re.UNICODE)
 
 
 def strip_echo(text: str, out: str) -> str | None:
-    """A modell válaszából a szöveg végét ismétlő rész levágása.
+    """Cut off the part of the model's answer that repeats the end of the text.
 
-    A modell a szöveg utolsó szavával kezdi a választ (teljes alakban), esetleg néhány korábbi
-    szóval együtt. Ebből derül ki, hogy a szöveg vége kész szó volt-e ("why it" → "it doesn't":
-    új szó jön, szóközzel) vagy félszó ("Dokum" → "Dokumentumok": a szó folytatódik).
-    -> a tényleges folytatás; None, ha a válasz nem a szöveg végével kezdődik (nem dönthető el).
+    The model starts its answer with the text's last word (in full), possibly with a few
+    earlier words. This shows whether the end of the text was a finished word ("why it" →
+    "it doesn't": a new word follows, with a space) or a half word ("Dokum" → "Dokumentumok":
+    the word continues).
+    -> the actual continuation; None if the answer does not start with the end of the text (undecidable).
     """
     tail = [m.group(0).lower() for m in _WORD.finditer(text[-400:])][-MAX_ECHO_WORDS:]
     outs = list(_WORD.finditer(out))
-    partial = bool(current_word(text))       # a szöveg betűre végződik: lehet félszó
+    partial = bool(current_word(text))       # the text ends with a letter: it may be a half word
     for k in range(min(len(tail), len(outs)), 0, -1):
         head = [m.group(0).lower() for m in outs[:k]]
         if head[:-1] != tail[len(tail) - k:-1]:
@@ -258,7 +259,7 @@ def strip_echo(text: str, out: str) -> str | None:
         else:
             continue
         rest = out[cut:]
-        # a szöveg végi írásjelet (pl. "kampány,") a modell is megismételheti
+        # the model may also repeat the punctuation at the end of the text (e.g. "kampány,")
         punct = re.search(r"([^\w\s]*)\s*$", text).group(1)
         if punct and rest.lstrip().startswith(punct):
             rest = rest.lstrip()[len(punct):]
@@ -267,17 +268,18 @@ def strip_echo(text: str, out: str) -> str | None:
 
 
 def _similar(a: str, b: str) -> bool:
-    """Ugyanaz a szó, esetleg javított alakban ("model" / "modell")."""
+    """The same word, possibly in a corrected form ("model" / "modell")."""
     if a == b:
         return True
     return min(len(a), len(b)) >= 4 and SequenceMatcher(None, a, b).ratio() >= ECHO_WORD_RATIO
 
 
 def strip_loose_echo(text: str, out: str) -> str | None:
-    """Ha a modell a szöveg végét nem szó szerint írja újra, hanem javítva vagy hosszan
-    (2026-11-04: "konfiguráltunk e majd" után "…konfiguráltunk-e, majd tesztelsz…"), a strip_echo
-    nem ismeri fel. -> a tényleges folytatás; üres, ha ismétlés, de nem látszik, hol ér véget
-    (inkább semmi, mint a már leírt szöveg); None, ha a válasz nem ismétlés."""
+    """If the model rewrites the end of the text not verbatim but corrected or at length
+    (2026-11-04: after "konfiguráltunk e majd" came "…konfiguráltunk-e, majd tesztelsz…"),
+    strip_echo does not recognise it. -> the actual continuation; empty if it is a repetition but
+    it is unclear where it ends (better nothing than already written text); None if the answer
+    is not a repetition."""
     tail = [m.group(0).lower() for m in _WORD.finditer(text[-1500:])][-ECHO_TAIL_WORDS:]
     outs = list(_WORD.finditer(out))
     if not tail or not outs:
@@ -286,12 +288,12 @@ def strip_loose_echo(text: str, out: str) -> str | None:
     def in_tail(word: str) -> bool:
         return any(_similar(word, w) for w in tail)
 
-    # a rövid kötőszavak ("a", "és") ártatlan folytatásban is előjönnek, csak a tartalmasak számítanak
+    # short conjunctions ("a", "és") also come up in an innocent continuation; only content words count
     head = [w for w in (m.group(0).lower() for m in outs[:ECHO_HEAD_WORDS]) if len(w) >= 3]
     hits = sum(in_tail(w) for w in head)
     if hits < ECHO_MIN_HITS or hits < ECHO_MIN_SHARE * len(head):
         return None
-    # az ismétlés addig tart, amíg két új szó nem jön egymás után
+    # the repetition lasts until two new words come in a row
     last = misses = 0
     for i, m in enumerate(outs):
         if in_tail(m.group(0).lower()):
@@ -306,8 +308,8 @@ def strip_loose_echo(text: str, out: str) -> str | None:
 
 
 def llm_complete(text: str, cfg: dict, mode_title: str = "") -> str:
-    """AI-folytatás a szöveg végéhez; a visszaadott szöveg közvetlenül a végére illeszthető.
-    Üres, ha a modell válaszából nem dönthető el biztosan, hol kezdődik a folytatás."""
+    """AI continuation for the end of the text; the returned text can be appended directly.
+    Empty if the model's answer does not show for certain where the continuation starts."""
     user = (f"{lang.instruction(lang.detect(text))}\nMODE: {mode_title or 'general'}"
             f"\n\n<<<\n{text[-1500:]}")
     out, stop = analyzer._ask_full(cfg.get("complete_model", cfg["analyze_model"]), COMPLETE_SYSTEM,
@@ -320,14 +322,14 @@ def llm_complete(text: str, cfg: dict, mode_title: str = "") -> str:
         rest = strip_loose_echo(text, out)
     if rest is None:
         if word:
-            return ""       # félszó vagy kész szó? Rossz ragasztás ("itdoesn't") helyett semmi
-        rest = out          # szóköz vagy írásjel után a válasz új szavakkal kezdődik
+            return ""       # half word or finished word? Nothing rather than a bad join ("itdoesn't")
+        rest = out          # after a space or punctuation the answer starts with new words
     out = rest
-    if stop == "max_tokens":                              # a korláton megszakadt: csonka szó le
+    if stop == "max_tokens":                              # stopped at the limit: drop the truncated word
         cut = out.rstrip().rfind(" ")
         out = out[:cut] if cut > 0 else ""
     if text.endswith((" ", "\n")):
         out = out.lstrip()
     elif not word and out and not out.startswith((" ", ",", ".", "!", "?", ":", ";")):
-        out = " " + out                                    # írásjel után szóköz kell
+        out = " " + out                                    # a space is needed after punctuation
     return out.rstrip()

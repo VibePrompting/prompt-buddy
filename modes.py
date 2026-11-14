@@ -1,9 +1,9 @@
-"""Módok (esetre szabott használat): `50 Prompt Buddy/Módok/*.md` a vaultban.
+"""Modes (task-specific use): the mode notes in the vault's modes folder (see vault.Layout).
 
-Minden mód egy szerkeszthető jegyzet: leírás, mire figyeljen a kérdezésnél, javítási
-szabályok, módszertanok („Név | beszúrandó mondat”), kerülendők. Az elemző, az automatikus
-javítás és az átírás is megkapja a kiválasztott mód szövegét. Az app minden használatkor
-újraolvassa, így a módok az Obsidianban finomhangolhatók.
+Every mode is an editable note: description, what to watch for when asking, fix rules,
+methods ("Name | sentence to insert"), things to avoid. The analyser, the automatic fixes and
+the rewrite all get the selected mode's text. The app re-reads it every time, so modes can be
+fine-tuned in Obsidian.
 """
 
 from __future__ import annotations
@@ -19,13 +19,13 @@ import vault
 MODES_DIR = "Módok"
 GENERAL = "altalanos"
 
-# Felület-profil (a tracker Target.name szerint): a felület alapértelmezett módja, amíg a
-# felhasználó ott másikat nem választ (a választást felületenként a config `target_modes`
-# mezője őrzi; a projektkártya `pb_mod:` mezője mindkettőt felülírja).
+# Surface profile (by the tracker's Target.name): the surface's default mode, until the
+# user picks another there (the choice per surface is kept in the config's `target_modes`
+# field; the project card's `pb_mod:` field overrides both).
 TARGET_DEFAULT_MODE = {"Claude Code (VS Code)": "kodolas"}
 
-# A modellnek: mire figyeljen az adott felületen (a mód szövege után kerül az elemzésbe).
-# A Claude Code ágens: fájlokat olvas és ír, parancsot futtat, ezért más a jó prompt.
+# For the model: what to watch for on the given surface (added after the mode text in the analysis).
+# The Claude Code agent reads and writes files and runs commands, so a good prompt differs.
 TARGET_NOTES = {
     "Claude Code (VS Code)": (
         "SURFACE: Claude Code (VS Code). The prompt is addressed to a coding AGENT that reads and "
@@ -38,7 +38,7 @@ TARGET_NOTES = {
 
 
 def with_target(mode_text: str, target: str) -> str:
-    """A mód szövege kiegészítve a felület megjegyzésével (ha van)."""
+    """The mode text extended with the surface note (if any)."""
     note = TARGET_NOTES.get(target, "")
     if not note:
         return mode_text
@@ -50,8 +50,8 @@ class Mode:
     id: str
     title: str
     icon: str
-    text: str = ""                     # a jegyzet törzse (az elemzőnek)
-    methods: list[tuple[str, str]] = field(default_factory=list)   # (név, beszúrandó mondat)
+    text: str = ""                     # the note's body (for the analyser)
+    methods: list[tuple[str, str]] = field(default_factory=list)   # (name, sentence to insert)
 
 
 def _front(text: str) -> dict[str, str]:
@@ -98,7 +98,7 @@ def ensure(vault_path: str) -> Path:
 
 
 def load(vault_path: str) -> list[Mode]:
-    """Az összes mód, az Általános elöl. Hibás/olvashatatlan fájlt kihagy."""
+    """All modes, General first. Broken/unreadable files are skipped."""
     general = "General" if vault.layout(vault_path).lang == "en" else "Általános"
     modes = {GENERAL: Mode(GENERAL, general, "✳️")}
     try:
@@ -123,7 +123,7 @@ def load(vault_path: str) -> list[Mode]:
 
 
 def project_mode(vault_path: str, project: str) -> str:
-    """A projektkártya `pb_mod:` mezője (ha van): ez a projekt alapértelmezett módja."""
+    """The project card's `pb_mod:` (or `pb_mode:`) field, if any: the project's default mode."""
     if not project:
         return ""
     try:
@@ -132,12 +132,12 @@ def project_mode(vault_path: str, project: str) -> str:
             return ""
         meta = _front(path.read_text(encoding="utf-8"))
         value = meta.get("pb_mod") or meta.get("pb_mode") or ""
-        return value.split("#")[0].strip()      # YAML-megjegyzés nélkül
+        return value.split("#")[0].strip()      # without the YAML comment
     except OSError:
         return ""
 
 
-# --------------------------------------------------------------------- alap módok
+# --------------------------------------------------------------------- default modes
 DEFAULT_MODES: dict[str, tuple[str, str, str]] = {
     "kodolas": ("Kódolás és automatizálás", "💻", """
 Programozás, szkriptek, makrók (VBA, Python, PowerShell), n8n-folyamatok, hibakeresés.
@@ -309,10 +309,10 @@ Közösségi média poszt, hírlevél, weboldal-szöveg, termékleírás, kampá
 - Általános, bármely termékre ráhúzható szöveg.
 - CTA nélküli tartalom.
 """),
-    # 2026-10-20: loop prompt = egy kódoló agentnek (pl. Claude Code) adott munkarend, amely
-    # alapján az agent kevés beavatkozással dolgozik, amíg egy igazolható feltétel teljesül.
-    # Források: Anthropic „Effective harnesses for long-running agents”, Huntley „Ralph”,
-    # Osmani „Loop engineering”, Claude Code /goal dokumentáció (lásd a vault MOC-ját).
+    # 2026-10-20: loop prompt = a work plan given to a coding agent (e.g. Claude Code), by which
+    # the agent works with little intervention until a provable condition is met.
+    # Sources: Anthropic "Effective harnesses for long-running agents", Huntley "Ralph",
+    # Osmani "Loop engineering", the Claude Code /goal documentation (see the vault MOC).
     "loop": ("Loop engineer", "🔁", """
 Loop prompt írása kódoló agentnek (pl. Claude Code): hosszabb, önálló munka, amely egy munkamenetben
 is fut, és változatlanul újraindítva is folytatható (Ralph-ciklus, friss kontextussal), igény

@@ -1,4 +1,4 @@
-"""Mentett promptok: `.md` fájlok a vault `Prompt Buddy/Mentett promptok/` mappájában."""
+"""Saved prompts: `.md` files in the vault's saved prompts folder (see vault.Layout)."""
 
 from __future__ import annotations
 
@@ -41,7 +41,7 @@ def save(vault_path: str, text: str, score: int | None) -> Path:
     while path.exists():
         path = base / f"{stem} ({n}).md"
         n += 1
-    # vault-konvenció minimuma; a `tipus: prompt` még nincs a konvenció listáján (nyitott kérdés)
+    # minimum of the vault convention; `tipus: prompt` is not yet on the convention's list (open question)
     en = vault.layout(vault_path).lang == "en"
     front = ["---", f"tags: [prompt-buddy, {'saved-prompt' if en else 'mentett-prompt'}]",
              f"created: {date}", *vault.author_line("en" if en else "hu").splitlines(), "aliases: []",
@@ -49,7 +49,7 @@ def save(vault_path: str, text: str, score: int | None) -> Path:
     if score is not None:
         front.append(f"{'score' if en else 'pontszam'}: {score}")
     if code := lang.detect(text):
-        front.append(f"{'language' if en else 'nyelv'}: {code}")   # hu / en / mixed – kereshető és szűrhető
+        front.append(f"{'language' if en else 'nyelv'}: {code}")   # hu / en / mixed – searchable and filterable
     front += ["---", ""]
     path.write_text("\n".join(front) + text.strip() + "\n", encoding="utf-8")
     return path

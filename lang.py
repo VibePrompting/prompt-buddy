@@ -1,9 +1,9 @@
-"""Nyelvfelismerés a promptokhoz (függőség nélkül): magyar, angol, vegyes vagy ismeretlen.
+"""Language detection for prompts (no dependencies): Hungarian, English, mixed or unknown.
 
-Egyszerű, gyors heurisztika, mert gépelés közben is fut: magyar-specifikus betűk (ő, ű a
-legerősebbek) és gyakori szavak (stopszavak) aránya. Rövid szövegnél ("" = bizonytalan)
-nem tippel, ilyenkor a modell maga dönt ("a prompt nyelvén").
-A kódblokkokat és a backtickes részeket kihagyja: azok nyelve nem a prompt nyelve.
+A simple, fast heuristic, because it also runs while typing: the share of Hungarian-specific
+letters (ő and ű are the strongest) and common words (stop words). For short text ("" = unsure)
+it does not guess; the model then decides ("in the prompt's language").
+Code blocks and backtick spans are skipped: their language is not the prompt's language.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ NAMES = {"hu": "magyar", "en": "angol", "mixed": "vegyes (magyar és angol)"}
 NAMES_EN = {"hu": "Hungarian", "en": "English", "mixed": "mixed (Hungarian and English)"}
 SHORT = {"hu": "HU", "en": "EN", "mixed": "HU+EN"}
 
-# az "a" és az "is" mindkét nyelvben gyakori, ezért egyik listában sincs benne
+# "a" and "is" are common in both languages, so neither list contains them
 _HU_WORDS = frozenset("""
 az és hogy nem egy meg de csak ami ez azt ha mert vagy már még van lesz kell lehet
 mint vagyok vagy vannak ezt ezek azok nekem neked kérlek légyszi írj írd készíts adj mondd
@@ -31,11 +31,11 @@ _STRONG_HU = re.compile(r"[őűŐŰ]")
 _HU_CHARS = re.compile(r"[áéíóöúüÁÉÍÓÖÚÜ]")
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
 _WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
-MIN_WORDS = 3            # ennél kevesebb szóból nem tippelünk
+MIN_WORDS = 3            # no guess below this many words
 
 
 def detect(text: str) -> str:
-    """'hu' | 'en' | 'mixed' | '' (bizonytalan / üres / más nyelv)."""
+    """'hu' | 'en' | 'mixed' | '' (unsure / empty / another language)."""
     if not text or not text.strip():
         return ""
     clean = _CODE.sub(" ", text)
@@ -44,11 +44,11 @@ def detect(text: str) -> str:
         return ""
     hu = sum(w in _HU_WORDS for w in words)
     en = sum(w in _EN_WORDS for w in words)
-    # ékezetes betűk: az ő/ű szinte csak magyar, a többi gyengébb jel (más nyelvekben is van)
+    # accented letters: ő/ű are almost only Hungarian, the others are weaker signs (other languages have them too)
     hu += 2 * len(_STRONG_HU.findall(clean)) + 0.5 * len(_HU_CHARS.findall(clean))
     total = hu + en
     if total < 2:
-        return ""                      # pl. más nyelv, vagy csak nevek/kód: nem tippelünk
+        return ""                      # e.g. another language, or only names/code: no guess
     share = hu / total
     if share >= 0.75:
         return "hu"
@@ -58,7 +58,7 @@ def detect(text: str) -> str:
 
 
 def instruction(code: str) -> str:
-    """Utasítás a modellnek: milyen nyelven írjon (a felhasználó eredeti nyelvén)."""
+    """Instruction to the model: which language to write in (the user's own language)."""
     if code == "hu":
         return ("PROMPT LANGUAGE: Hungarian. Write every output (question, option, suggestion, rewrite) "
                 "in Hungarian, even though these instructions are in English.")

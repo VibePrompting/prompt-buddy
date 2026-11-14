@@ -1,10 +1,10 @@
-"""API-használat és becsült költség hívástípusonként.
+"""API usage and estimated cost per call type.
 
-Egy sor = egy sikeres Anthropic API-hívás: idő (UTC), hívástípus, modell, tokenek, becsült
-költség (USD), válaszidő. Promptszöveget NEM tartalmaz. Csak hozzáfűz; a hibás sort kihagyja.
-Hely: %APPDATA%\\PromptBuddy\\usage\\ÉÉÉÉ-HH.jsonl (a hónap is UTC szerint).
+One line = one successful Anthropic API call: time (UTC), call type, model, tokens, estimated
+cost (USD), latency. Contains NO prompt text. Append-only; broken lines are skipped.
+Location: %APPDATA%\\PromptBuddy\\usage\\YYYY-MM.jsonl (the month is UTC too).
 
-Összesítés parancssorból:  python usage.py [napok]   (alapból az utolsó 30 nap)
+Summary from the command line:  python usage.py [days]   (last 30 days by default)
 """
 
 from __future__ import annotations
@@ -19,18 +19,18 @@ import config
 
 USAGE_DIR = config.CFG_DIR / "usage"
 
-# USD / millió token (bemenet, kimenet). Listaárak a Claude API skill 2026-10-06-i táblázata
-# szerint; árváltozáskor itt kell frissíteni. Ismeretlen modellnél a költség None (a tokenek
-# akkor is naplózódnak).
+# USD per million tokens (input, output). List prices from the Claude API skill's 2026-10-06 table;
+# update here when prices change. For an unknown model the cost is None (the tokens are
+# still logged).
 PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.0, 5.0),
 }
-CACHE_WRITE = 1.25      # a gyorsítótárba írt bemenet a bemeneti ár ennyiszerese
-CACHE_READ = 0.10       # a gyorsítótárból olvasott bemenet a bemeneti ár ennyiszerese
-# ahol ettől eltér (Claude API skill, 2026-11-03): az Opus 5.5 és a Sonnet 5.5 olcsóbban olvas
+CACHE_WRITE = 1.25      # cache-write input costs this multiple of the input price
+CACHE_READ = 0.10       # cache-read input costs this multiple of the input price
+# where it differs (Claude API skill, 2026-11-03): Opus 5.5 and Sonnet 5.5 read cheaper
 CACHE_READ_BY_MODEL = {
     "claude-opus-5-5": 0.05,
     "claude-sonnet-5-5": 0.05,
@@ -42,7 +42,7 @@ _lock = threading.Lock()
 
 
 def _lookup(table: dict, model: str):
-    """A modellhez tartozó érték; a dátumos azonosítót (pl. claude-haiku-4-5-20251001) is felismeri."""
+    """The value for the model; also recognises dated ids (e.g. claude-haiku-4-5-20251001)."""
     for key, value in table.items():
         if model == key or model.startswith(key + "-"):
             return value
@@ -50,7 +50,7 @@ def _lookup(table: dict, model: str):
 
 
 def price_of(model: str) -> tuple[float, float] | None:
-    """A modell ára; a dátumos azonosítót (pl. claude-haiku-4-5-20251001) is felismeri."""
+    """The model's price; also recognises dated ids (e.g. claude-haiku-4-5-20251001)."""
     return _lookup(PRICES, model)
 
 
@@ -69,7 +69,7 @@ def _int(v) -> int:
 
 
 def record(kind: str, model: str, usage, latency_ms: int, stop_reason: str = "") -> None:
-    """Egy hívás naplózása. Soha nem dob kivételt: a napló hibája nem állíthatja meg a hívót."""
+    """Log one call. Never raises: a logging error must not stop the caller."""
     try:
         inp = _int(getattr(usage, "input_tokens", 0))
         out = _int(getattr(usage, "output_tokens", 0))
@@ -109,9 +109,9 @@ def read_all() -> list[dict]:
 
 
 def summary(days: int | None = 30, now: float | None = None) -> dict:
-    """-> {"kinds": {hívástípus: {...}}, "total": {...}, "days": days}.
-    Típusonként: calls, in, out, cache_write, cache_read, cost_usd, unpriced (ár nélküli hívás),
-    avg_ms, models (modell -> hívásszám)."""
+    """-> {"kinds": {call type: {...}}, "total": {...}, "days": days}.
+    Per type: calls, in, out, cache_write, cache_read, cost_usd, unpriced (calls without a price),
+    avg_ms, models (model -> call count)."""
     cutoff = None
     if days is not None:
         cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime((now or time.time()) - days * 86400))
@@ -144,7 +144,7 @@ def summary(days: int | None = 30, now: float | None = None) -> dict:
 
 
 def format_summary(s: dict) -> str:
-    """Szöveges táblázat a parancssorhoz (angolul, mint a többi fejlesztői kimenet)."""
+    """Text table for the command line (in English, like the other developer output)."""
     head = f"API usage, last {s['days']} days (UTC)" if s["days"] else "API usage, all time (UTC)"
     lines = [head, f"{'kind':<10} {'calls':>6} {'in tok':>9} {'out tok':>8} {'USD':>9} {'avg ms':>7}  models"]
     for name, k in s["kinds"].items():

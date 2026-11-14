@@ -1,9 +1,9 @@
-"""Prompt-napló a vaultban: minden munkamenet (eredeti, javított, elküldött prompt + mérések)
-napi jegyzetbe: `50 Prompt Buddy/Prompt-napló/ÉÉÉÉ-HH-NN.md` (angol vaultban
-`Prompt Buddy/Prompt log/`). A szöveg a vault nyelvén készül (vault.layout), nem a felületén.
+"""Prompt log in the vault: every session (original, improved, sent prompt + measurements)
+in a daily note: `50 Prompt Buddy/Prompt-napló/YYYY-MM-DD.md` (in an English vault
+`Prompt Buddy/Prompt log/`). The text is in the vault's language (vault.layout), not the UI's.
 
-Ez a tudásbázis bővítésére szolgál (kereshető, Obsidianból linkelhető). A teljes, gépi
-napló továbbra is a helyi JSONL (journal.py). A `#privát` jelölésű prompt nem kerül a vaultba.
+It grows the knowledge base (searchable, linkable from Obsidian). The full machine log is
+still the local JSONL (journal.py). Prompts tagged `#private` never go to the vault.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ ACTIONS = {"send": "elküldve", "paste": "beillesztve", "abandon": "félbehagyva
            "quit": "kilépéskor mentve (nem küldve)"}
 ACTIONS_EN = {"send": "sent", "paste": "pasted", "abandon": "abandoned", "quit": "saved on quit (not sent)"}
 
-# a jegyzet szövegei nyelvenként (a magyar a korábbi, változatlan szöveg)
+# the note's texts per language (the Hungarian one is the earlier, unchanged text)
 _T = {
     "hu": {
         "front": "---\ntags: [prompt-buddy, prompt-naplo]\ncreated: {day}\n{author}aliases: [Prompt-napló {day}]\n"
@@ -109,7 +109,7 @@ def _scores_line(first: dict | None, final: dict | None, language: str = "hu") -
 
 
 def append_session(vault_path: str, s: dict, project: str, mode_title: str) -> Path | None:
-    """Egy lezárt munkamenet hozzáfűzése a napi jegyzethez. None, ha privát vagy üres."""
+    """Append a finished session to the daily note. None if private or empty."""
     first = s["analyses"][0] if s.get("analyses") else None
     original = (first or {}).get("text", "") or s.get("final_text", "")
     if not original.strip() or is_private(original, s.get("final_text", "")):
@@ -159,9 +159,9 @@ def append_session(vault_path: str, s: dict, project: str, mode_title: str) -> P
 
 def append_rewrite(vault_path: str, session_id: str, original: str, rewrite: dict,
                    before: dict | None, meta: dict, mode_title: str) -> Path | None:
-    """Átíráskor azonnal: az eredeti és a javított változat, akkor is, ha a prompt soha nem
-    kerül elküldésre. A munkamenet későbbi bejegyzése ugyanezzel az azonosítóval egészíti ki.
-    None, ha privát vagy üres."""
+    """Right at rewrite time: the original and the improved version, even if the prompt is never
+    sent. The session's later entry with the same id completes it.
+    None if private or empty."""
     if not original.strip() or not rewrite.get("text", "").strip() \
             or is_private(original, rewrite["text"]):
         return None
@@ -188,7 +188,7 @@ def append_rewrite(vault_path: str, session_id: str, original: str, rewrite: dic
 
 
 def append_feedback(vault_path: str, session_id: str, rating: str) -> None:
-    """`rating`: a journal.RATINGS kulcsa; a címke a vault nyelvén kerül a jegyzetbe."""
+    """`rating`: a journal.RATINGS key; the label goes into the note in the vault's language."""
     path = _day_file(vault_path)
     label = journal.rating_label(rating, _lang(vault_path))
     with path.open("a", encoding="utf-8") as f:

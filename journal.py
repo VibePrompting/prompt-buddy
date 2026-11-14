@@ -1,8 +1,8 @@
-"""Helyi napló (JSONL): minden prompt-munkamenet és a válaszokra adott visszajelzés.
+"""Local log (JSONL): every prompt session and the feedback given on the answers.
 
-Ez a későbbi tanulás (személyre szabás, saját modell) nyersanyaga. Csak hozzáfűz,
-soha nem ír át: egy sor = egy munkamenet vagy egy visszajelzés.
-Hely: %APPDATA%\\PromptBuddy\\naplo\\ÉÉÉÉ-HH.jsonl (nem a vaultban, nem szinkronizálódik).
+Raw material for later learning (personalisation, own model). Append-only, never
+rewritten: one line = one session or one feedback.
+Location: %APPDATA%\\PromptBuddy\\naplo\\YYYY-MM.jsonl (not in the vault, not synced).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ RATINGS_EN = {"jo": "👍 Good answer", "kozepes": "😐 So-so", "ujra": "👎 I
 
 
 def rating_label(key: str, lang: str = "hu") -> str:
-    """A visszajelzés címkéje a kért nyelven (a vault-jegyzetekhez); ismeretlen kulcsnál maga a kulcs."""
+    """The feedback label in the requested language (for vault notes); the key itself if unknown."""
     return (RATINGS_EN if lang == "en" else RATINGS).get(key, key)
 
 
@@ -46,7 +46,7 @@ def read_all() -> list[dict]:
             try:
                 rows.append(json.loads(line))
             except ValueError:
-                continue   # félbeszakadt sor: kihagyjuk, a többi érvényes marad
+                continue   # truncated line: skipped, the rest stays valid
     return rows
 
 
@@ -56,8 +56,8 @@ def new_session(mode: str, source: str = "segéd") -> dict:
 
 
 def add_analysis(s: dict, text: str, res: dict, mode: str = "", latency_ms: dict | None = None) -> None:
-    """A pontozás és a kérdések külön hívásból jönnek: a pontszám hiányozhat (None),
-    ha a kérdések értek ide előbb; ilyenkor a set_score() pótolja."""
+    """Scoring and questions come from separate calls: the score may be missing (None)
+    if the questions arrived first; set_score() fills it in later."""
     s["analyses"].append({"t": _now(), "text": text, "mode": mode,
                           "score": res.get("score"), "scores": res.get("scores"),
                           "provider": res.get("provider"), "compare": res.get("compare"),
@@ -71,7 +71,7 @@ def add_analysis(s: dict, text: str, res: dict, mode: str = "", latency_ms: dict
 
 
 def set_score(s: dict, text: str, res: dict, latency_ms: int) -> None:
-    """Késve érkezett pontszám beírása az azonos szövegű utolsó elemzésbe."""
+    """Write a late-arriving score into the last analysis with the same text."""
     if s["analyses"] and s["analyses"][-1]["text"] == text and s["analyses"][-1]["score"] is None:
         a = s["analyses"][-1]
         a["score"], a["scores"] = res["score"], res["scores"]
@@ -81,17 +81,17 @@ def set_score(s: dict, text: str, res: dict, latency_ms: int) -> None:
 
 
 def add_edit(s: dict, level: int, edit: dict, status: str) -> None:
-    """Automatikus javítás sorsa: "elfogadva" / "elvetve" (a tanuláshoz: kategória × szint)."""
+    """Outcome of an automatic fix: "elfogadva" / "elvetve" (for learning: category x level)."""
     s.setdefault("edits", []).append({"level": level, "op": edit["op"], "category": edit["category"],
                                       "find": edit["find"], "replace": edit["replace"],
                                       "status": status, "t": _now()})
 
 
 def add_answers(s: dict, answers: dict[str, str]) -> None:
-    """Válaszok a kérdésekre (kérdés-azonosítóval, a tanuláshoz).
+    """Answers to the questions (with question ids, for learning).
 
-    A megválaszolt kérdés több elemzésen át is a panelen marad, ezért az azonosítót
-    az összes eddigi elemzésből keressük, nem csak a legutóbbiból.
+    An answered question stays on the panel across several analyses, so its id is
+    looked up in all analyses so far, not only the latest one.
     """
     if not s["analyses"]:
         return
@@ -104,7 +104,7 @@ def add_answers(s: dict, answers: dict[str, str]) -> None:
 
 
 def finish(s: dict, action: str, final_text: str, final_scores: dict | None) -> None:
-    """action: "send" | "paste" | "abandon" | "quit" (kilépéskor mentve, nem küldve)."""
+    """action: "send" | "paste" | "abandon" | "quit" (saved on quit, not sent)."""
     last_qs = s["analyses"][-1]["questions"] if s["analyses"] else []
     answered = {a["q"] for a in s["answers"]}
     s.update({
@@ -121,7 +121,7 @@ def feedback(session_id: str, rating: str) -> None:
 
 
 def pending_feedback() -> dict | None:
-    """A legutóbbi elküldött munkamenet, ha még nem kapott visszajelzést (és friss)."""
+    """The last sent session, if it has no feedback yet (and is recent)."""
     rows = read_all()
     rated = {r["session"] for r in rows if r.get("type") == "feedback"}
     for r in reversed(rows):

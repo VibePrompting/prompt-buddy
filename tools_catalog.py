@@ -1,14 +1,14 @@
-"""A gépen telepített skillek, slash commandok és agentek felderítése (a skill-ajánlóhoz).
+"""Discovery of the skills, slash commands and agents installed on the machine (for the skill suggestions).
 
-Források (~/.claude):
-  - plugin-elemek: plugins/installed_plugins.json (az aktuális installPath) és a settings.json
-    enabledPlugins (csak a bekapcsoltak) → <installPath>/skills/*/SKILL.md, commands/*.md,
-    agents/*.md; azonosító: "<plugin>:<név>", csak Claude Code-ban;
-  - saját elemek: skills/*/SKILL.md (a synced kivételével), commands/*.md, agents/*.md;
-  - a claude.ai-ról szinkronizált skillek: skills/synced/*/<név>/SKILL.md, név szerint egyszer;
-    Claude Code-ban "anthropic-skills:<név>", a claude.ai-on is elérhetők.
-A beépített Claude Code-parancsok és -agentek nincsenek a lemezen (a vault-jegyzet sorolja fel).
-Hibás vagy olvashatatlan fájl kimarad; a felderítés soha nem dob kivételt.
+Sources (~/.claude):
+  - plugin items: plugins/installed_plugins.json (the current installPath) and settings.json
+    enabledPlugins (enabled ones only) → <installPath>/skills/*/SKILL.md, commands/*.md,
+    agents/*.md; id: "<plugin>:<name>", Claude Code only;
+  - own items: skills/*/SKILL.md (except synced), commands/*.md, agents/*.md;
+  - skills synced from claude.ai: skills/synced/*/<name>/SKILL.md, once per name;
+    in Claude Code "anthropic-skills:<name>", also available on claude.ai.
+Built-in Claude Code commands and agents are not on disk (the vault note lists them).
+Broken or unreadable files are skipped; discovery never raises.
 """
 
 from __future__ import annotations
@@ -24,15 +24,15 @@ BOTH = frozenset({"claude-code", "claude-ai"})
 
 @dataclass(frozen=True)
 class Tool:
-    id: str                    # "superpowers:brainstorming", "anthropic-skills:docx", saját: "név"
+    id: str                    # "superpowers:brainstorming", "anthropic-skills:docx", own: "name"
     kind: str                  # "skill" | "command" | "agent"
-    name: str                  # rövid név: "brainstorming", "docx"
+    name: str                  # short name: "brainstorming", "docx"
     description: str
     surfaces: frozenset[str]   # {"claude-code"} vagy {"claude-code", "claude-ai"}
 
 
 def _frontmatter(path: Path) -> dict[str, str] | None:
-    """Az első --- … --- blokk `kulcs: érték` sorai (YAML-csomag nélkül); olvasási hibánál None."""
+    """The `key: value` lines of the first --- … --- block (without a YAML package); None on read errors."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -59,7 +59,7 @@ def _load_json(path: Path) -> dict:
 
 
 def _items(base: Path, prefix: str, surfaces: frozenset[str], skip_dirs: frozenset[str] = frozenset()) -> list[Tool]:
-    """A base alatti skills/*/SKILL.md, commands/*.md és agents/*.md elemek."""
+    """The skills/*/SKILL.md, commands/*.md and agents/*.md items under base."""
     found: list[Tool] = []
     sources = [("skill", p, p.parent.name) for p in sorted(base.glob("skills/*/SKILL.md"))
                if p.parent.name not in skip_dirs]
@@ -113,7 +113,7 @@ _cache: dict[Path, tuple[float, list[Tool]]] = {}
 
 
 def cached(home: Path | None = None, max_age: float = 60.0) -> list[Tool]:
-    """discover(), de legfeljebb max_age másodpercenként egyszer (nem leütésenként)."""
+    """discover(), but at most once every max_age seconds (not on every keystroke)."""
     home = home or Path.home()
     hit = _cache.get(home)
     if hit and time.monotonic() - hit[0] < max_age:

@@ -1,9 +1,9 @@
-"""Korábbi promptok a Mentett fülhöz: minden elküldött, beillesztett, kilépéskor mentett vagy
-félbehagyott prompt és minden átírás, kézi mentés nélkül.
+"""Earlier prompts for the Saved tab: every sent, pasted, saved-on-quit or abandoned prompt
+and every rewrite, without manual saving.
 
-Forrás a helyi napló (journal.py), nem a vault Prompt-napló jegyzetei: ugyanazt tartalmazza,
-de gépileg olvasható formában (a markdown-bejegyzések értelmezése törékeny volna). A `#privát`
-jelölésű prompt itt sem jelenik meg, ahogy a vaultba sem kerül. A naplót nem módosítja.
+The source is the local log (journal.py), not the vault's prompt log notes: same content, but
+machine-readable (parsing the markdown entries would be fragile). Prompts tagged `#private`
+do not appear here either, just as they never go to the vault. The log is never modified.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import promptlog
 from i18n import t
 from saved import Saved
 
-MAX_ENTRIES = 500        # a legutóbbi ennyi korábbi prompt (a relevancia-számítás így ms-os marad)
+MAX_ENTRIES = 500        # at most this many earlier prompts (keeps the relevance ranking in milliseconds)
 
 
 def _norm(text: str) -> str:
@@ -29,11 +29,11 @@ def _stamp(t_iso: str) -> str:
 
 
 def entries() -> list[tuple[str, Saved]]:
-    """(időbélyeg, tétel) párok, a legújabb elöl. Olvasási hibánál üres lista (a Mentett fül
-    a kézi mentésekkel akkor is működik)."""
+    """(timestamp, item) pairs, newest first. Empty list on read errors (the Saved tab still
+    works with the manual saves)."""
     try:
         rows = journal.read_all()
-    except (OSError, ValueError):          # ValueError: pl. sérült kódolású naplófájl
+    except (OSError, ValueError):          # ValueError: e.g. a log file with broken encoding
         return []
     out: list[tuple[str, Saved]] = []
     for s in rows:
@@ -43,7 +43,7 @@ def entries() -> list[tuple[str, Saved]]:
         action = s.get("action", "")
         final = (s.get("final_text") or "").strip()
         if not final and action == "abandon" and s.get("analyses"):
-            final = (s["analyses"][-1].get("text") or "").strip()   # félbehagyott: az utolsó elemzett szöveg
+            final = (s["analyses"][-1].get("text") or "").strip()   # abandoned: the last analysed text
         texts = []
         if final:
             texts.append((final, t("hist_" + action) if action in ("send", "paste", "quit", "abandon")
@@ -61,8 +61,8 @@ def entries() -> list[tuple[str, Saved]]:
 
 
 def merged(manual: list[Saved]) -> list[Saved]:
-    """A kézzel mentett és a korábbi promptok egy listában, a legújabb elöl. Azonos szövegből
-    csak egy marad (a kézi mentés, ha az is van)."""
+    """Manually saved and earlier prompts in one list, newest first. Identical texts appear
+    only once (the manual save, if there is one)."""
     stamped: list[tuple[str, Saved]] = []
     for s in manual:
         try:
@@ -76,5 +76,5 @@ def merged(manual: list[Saved]) -> list[Saved]:
         if key not in seen:
             seen.add(key)
             stamped.append((when, s))
-    stamped.sort(key=lambda x: x[0], reverse=True)       # stabil: azonos időnél a kézi elöl
+    stamped.sort(key=lambda x: x[0], reverse=True)       # stable: at equal times the manual one comes first
     return [s for _when, s in stamped]

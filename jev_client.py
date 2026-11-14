@@ -1,14 +1,14 @@
-"""TypeSafe Jev (System One) kliens: egyetlen HTTP-hívás, külső csomag nélkül.
+"""TypeSafe Jev (System One) client: a single HTTP call, no external package.
 
-POST https://api.typesafe.ai/v1/systemone, `Authorization: Bearer <kulcs>`.
-Kérés: {"state": ..., "model": "jev-latest", "questions": {kulcs: {type, instructions, criteria}}}
-Válasz: {"model", "answers": {kulcs: {...}}, "usage"} – Noul: `noul` (0–1); Choice: `choice`,
+POST https://api.typesafe.ai/v1/systemone, `Authorization: Bearer <key>`.
+Request: {"state": ..., "model": "jev-latest", "questions": {key: {type, instructions, criteria}}}
+Response: {"model", "answers": {key: {...}}, "usage"} – Noul: `noul` (0–1); Choice: `choice`,
 `probabilities`, `confidence`; Score: `score`, `probabilities`, `confidence`.
-(Forrás: docs.typesafe.ai/api és /primitives, 2026-10-14.)
+(Source: docs.typesafe.ai/api and /primitives, 2026-10-14.)
 
-Védelem: időkorlát (alapból 4 mp) és megszakító („circuit breaker”): ismétlődő átmeneti hiba
-(hálózat, időtúllépés, 429, 5xx) után egy percig nem próbálkozik, hogy a Prompt Buddy ne
-várakozzon feleslegesen; ilyenkor a hívó a Haikura vált.
+Protection: a timeout (4 s by default) and a circuit breaker: after repeated transient errors
+(network, timeout, 429, 5xx) it does not retry for a minute, so Prompt Buddy does not wait
+needlessly; the caller then switches to Haiku.
 """
 
 from __future__ import annotations
@@ -64,7 +64,7 @@ def reset_breaker() -> None:
 
 
 def system_one(state, questions: dict, model: str = "jev-latest", timeout: float = TIMEOUT_S) -> dict:
-    """A válasz `answers` térképe. JevError minden hibánál (kulcs, hálózat, formátum)."""
+    """The `answers` map of the response. JevError on every error (key, network, format)."""
     key = config.get_typesafe_key()
     if not key:
         raise JevError(t("j_no_key"))
@@ -98,7 +98,7 @@ def system_one(state, questions: dict, model: str = "jev-latest", timeout: float
 
 
 def ping(timeout: float = 6.0) -> tuple[bool, str]:
-    """Kulcs- és kapcsolatpróba a Beállításokhoz: egy minimális Noul-kérdés."""
+    """Key and connection test for Settings: one minimal Noul question."""
     import time as _t
     t0 = _t.time()
     try:

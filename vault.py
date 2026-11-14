@@ -1,6 +1,7 @@
-"""Obsidian-vault kezelés: csak a `50 Prompt Buddy/` mappába ír, a vault többi részéhez nem nyúl.
+"""Obsidian vault handling: writes only into Prompt Buddy's own folder, never touches the rest of the vault.
 
-A mappa a vault-konvenció szerinti számozott projektmappa (lásd `00 Index/Vault-konvenciók`).
+The folder is `50 Prompt Buddy/` (Hungarian layout, a numbered project folder by the original
+user's vault convention) or `Prompt Buddy/` (English layout); see Layout.
 """
 
 from __future__ import annotations
@@ -14,12 +15,12 @@ import config
 import templates_en
 from tools_default import DEFAULT_TOOLS_NOTE, default_tools_note
 
-CONTEXT_MAX_CHARS = 8000   # ennyi kontextus megy az elemzőnek (költség / késleltetés)
+CONTEXT_MAX_CHARS = 8000   # this much context goes to the analyser (cost / latency)
 
 
 @dataclass(frozen=True)
 class Layout:
-    """A vault Prompt Buddy-mappájának nyelve és nevei (mappák, jegyzetek)."""
+    """Language and names (folders, notes) of the vault's Prompt Buddy folder."""
     lang: str
     root: str
     context: str
@@ -40,16 +41,16 @@ HU = Layout("hu", "50 Prompt Buddy", "Kontextus", "Projektek", "Módok", "Mentet
 EN = Layout("en", "Prompt Buddy", "Context", "Projects", "Modes", "Saved prompts", "Prompt log",
             "Weekly summary", "Question bank.md", "Skill suggestions.md", "About me.md",
             "About Prompt Buddy.md")
-# régi nevek (a magyar elrendezés), csak a meglévő importok miatt
+# old names (the Hungarian layout), only for existing imports
 FOLDER, TOOLS_NOTE, CONTEXT_DIR = HU.root, HU.tools, HU.context
 
 _layouts: dict[str, Layout] = {}
 
 
 def layout(vault_path: str) -> Layout:
-    """Melyik elrendezést használja a vault: a meglévő mappa dönt (a magyar elsőbbséggel, csak
-    mappa számít); ha egyik sincs, a felület nyelve. Csak a lemezen talált választ jegyzi meg:
-    ha a mappa később jelenik meg (pl. a szinkron még nem kész), azt veszi észre."""
+    """Which layout the vault uses: the existing folder decides (Hungarian first, only folders
+    count); if neither exists, the interface language. Only an answer found on disk is cached:
+    if the folder appears later (e.g. sync not finished yet), it is noticed."""
     key = str(vault_path)
     if key in _layouts:
         return _layouts[key]
@@ -69,7 +70,7 @@ def clear_layout_cache() -> None:
 
 
 def ui_names(vault_path: str) -> dict[str, str]:
-    """A felületen megnevezett vault-mappák és -jegyzetek a vault saját nyelvén (i18n formázáshoz)."""
+    """The vault folders and notes named in the UI, in the vault's own language (for i18n formatting)."""
     lay = layout(vault_path)
     return {"log": lay.log, "saved": lay.saved, "tools": lay.tools.removesuffix(".md")}
 
@@ -191,7 +192,7 @@ class Item:
 
 
 def author_line(lang: str = "hu") -> str:
-    """A jegyzetek szerző-sora („felelos:” / „author:”) a beállított szerzővel; üres szerzőnél üres."""
+    """The notes' author line ("felelos:" / "author:") with the configured author; empty if none."""
     name = str(config.load().get("author") or "").strip()
     key = "author" if lang == "en" else "felelos"
     return f"{key}: {name}\n" if name else ""
@@ -210,8 +211,8 @@ def _templates(lang: str) -> dict[str, str]:
 
 
 def ensure(vault_path: str) -> Path:
-    """Létrehozza a Prompt Buddy mappát, az alap Kérdésbankot és a kontextuskártyákat
-    (meglévő fájlt soha nem ír felül)."""
+    """Creates the Prompt Buddy folder, the default question bank and the context cards
+    (never overwrites an existing file)."""
     lay = layout(vault_path)
     base = root(vault_path)
     tpl = _templates(lay.lang)
@@ -233,14 +234,14 @@ _COMMENT = re.compile(r"<!--.*?-->", re.S)
 
 
 def _card_body(text: str) -> str:
-    """Frontmatter és HTML-megjegyzések (kitöltési útmutató) nélküli, üres soroktól mentes törzs."""
+    """The body without frontmatter and HTML comments (filling hints), without empty lines."""
     if text.startswith("---"):
         end = text.find("\n---", 3)
         if end >= 0:
             text = text[end + 4:]
     text = _COMMENT.sub("", text)
     lines = [ln.rstrip() for ln in text.splitlines()]
-    # üres szakaszcímek (kitöltetlen sablon) kihagyása
+    # skip empty section headings (unfilled template)
     out = []
     for n, ln in enumerate(lines):
         if ln.startswith("#"):
@@ -257,7 +258,7 @@ def _safe_name(name: str) -> str:
 
 
 def project_card(vault_path: str, project: str) -> Path:
-    """Az aktív Claude projekthez tartozó kártya útvonala (lehet, hogy még nem létezik)."""
+    """Path of the card for the active Claude project (it may not exist yet)."""
     lay = layout(vault_path)
     return ensure(vault_path) / lay.context / lay.projects / f"{_safe_name(project)}.md"
 
@@ -272,10 +273,10 @@ def create_project_card(vault_path: str, project: str) -> Path:
 
 
 def load_context(vault_path: str, project: str = "", max_chars: int = CONTEXT_MAX_CHARS) -> str:
-    """A kontextuskártyák szövege az elemzőnek: amit a felhasználó és Claude már tud.
+    """The context cards' text for the analyser: what the user and Claude already know.
 
-    Az általános kártyák (`Kontextus/*.md`) mindig, a projektkártya (`Kontextus/Projektek/`)
-    csak az aktív Claude projekthez. Csak a `50 Prompt Buddy/Kontextus/` mappát olvassa.
+    The general cards (`<context>/*.md`) always, the project card (`<context>/<projects>/`)
+    only for the active Claude project. Reads only the layout's context folder.
     """
     base = ensure(vault_path) / layout(vault_path).context
     paths = sorted(base.glob("*.md"))
@@ -298,12 +299,12 @@ def load_bank(vault_path: str) -> list[Item]:
 
 
 def default_bank_hu() -> dict[str, Item]:
-    """A magyar alap-kérdésbank azonosító szerint (angol vaultnál a magyar prompt ezt kapja)."""
+    """The Hungarian default question bank by id (a Hungarian prompt gets this in an English vault)."""
     return {i.id: i for i in parse_bank(DEFAULT_BANK)}
 
 
 def parse_bank(text: str) -> list[Item]:
-    """Kérdésbank-jegyzet tételei; magyar és angol mezőneveket is elfogad."""
+    """Items of a question bank note; accepts Hungarian and English field names."""
     items: list[Item] = []
     cur: Item | None = None
     for line in text.splitlines():
@@ -324,27 +325,27 @@ def parse_bank(text: str) -> list[Item]:
     return [i for i in items if i.question]
 
 
-# -- skill-ajánló kulcsszó-jegyzet -----------------------------------------------------
+# -- skill suggestions keyword note -------------------------------------------------
 _SURFACES = {"claude-code": frozenset({"claude-code"}), "claude-ai": frozenset({"claude-ai"}),
              "mind": frozenset({"claude-code", "claude-ai"}), "all": frozenset({"claude-code", "claude-ai"})}
-_SOURCE = {"manual": "kézi", "generated": "generált"}   # angol érték -> belső (kanonikus) érték
+_SOURCE = {"manual": "kézi", "generated": "generált"}   # English value -> internal (canonical) value
 
 
 @dataclass
 class ToolNote:
     id: str
-    kind: str = "skill"                  # "típus": skill | command | agent
-    surfaces: frozenset[str] = frozenset({"claude-code"})   # "felület": claude-code | claude-ai | mind
+    kind: str = "skill"                  # "típus"/"type": skill | command | agent
+    surfaces: frozenset[str] = frozenset({"claude-code"})   # "felület"/"surface": claude-code | claude-ai | mind/all
     when_hu: str = ""                    # "mikor"
     when_en: str = ""                    # "when"
-    keywords: list[str] = field(default_factory=list)       # "kulcsszavak", pontosvesszővel
-    source: str = "kézi"                 # "forrás": kézi | generált
-    builtin: bool = False                # "beépített: igen" – a Claude Code része, nincs a lemezen
+    keywords: list[str] = field(default_factory=list)       # "kulcsszavak"/"keywords", separated by semicolons
+    source: str = "kézi"                 # "forrás"/"source": kézi | generált (manual | generated)
+    builtin: bool = False                # "beépített: igen" / "builtin: yes" – part of Claude Code, not on disk
 
 
 def load_tool_notes(vault_path: str) -> dict[str, ToolNote]:
-    """A Skill-ajánló.md bejegyzései azonosító szerint (a Kérdésbank formátumában).
-    A hibás vagy ismeretlen sorokat kihagyja, a bejegyzés többi része betöltődik."""
+    """The skill note's entries by id (in the question bank's format).
+    Broken or unknown lines are skipped; the rest of the entry still loads."""
     text = (ensure(vault_path) / layout(vault_path).tools).read_text(encoding="utf-8")
     notes: dict[str, ToolNote] = {}
     cur: ToolNote | None = None
@@ -376,7 +377,7 @@ def _surface_value(surfaces: frozenset[str]) -> str:
 
 
 def append_tool_notes(vault_path: str, notes: list[ToolNote]) -> None:
-    """Új bejegyzések a jegyzet végére; a már szereplő azonosítót kihagyja (soha nem ír felül)."""
+    """New entries at the end of the note; ids already present are skipped (never overwrites)."""
     existing = load_tool_notes(vault_path)
     en = layout(vault_path).lang == "en"
     blocks = []

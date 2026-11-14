@@ -1,13 +1,13 @@
-"""Tanulás a naplóból: melyik javaslat-kategóriát és kérdéstípust érdemes megmutatni.
+"""Learning from the log: which suggestion categories and question types are worth showing.
 
-Kategóriánként (pl. "helyesiras") és kérdés-azonosítónként (pl. "kozonseg") egy Beta-eloszlás
-az elfogadás valószínűségére: Beta(1 + elfogadva, 1 + elvetve), a régi események súlya
-30 naponként feleződik. Megjelenítés Thompson-mintavétellel: amit rendszeresen elvetsz, egyre
-ritkábban jön, de időnként mégis (felfedezés), így ha megváltozik a szokásod, észreveszi.
-Kiindulópont: a deep-research riport "Beta-Thompson kapu" javaslata (2026-10-14).
+Per category (e.g. "helyesiras") and per question id (e.g. "kozonseg") a Beta distribution
+of the acceptance probability: Beta(1 + accepted, 1 + rejected); older events lose half their
+weight every 30 days. Shown by Thompson sampling: what you regularly reject comes less and less
+often, but still now and then (exploration), so it notices if your habits change.
+Starting point: the "Beta-Thompson gate" proposal of the deep-research report (2026-10-14).
 
-A tanult preferenciák rövid szövegként a modellnek is mennek (preference_text), hogy már a
-javaslat megírásakor kerülje, amit nem szeretsz.
+The learned preferences also go to the model as a short text (preference_text), so it avoids
+what you dislike already when writing a suggestion.
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ import analyzer
 import journal
 
 HALF_LIFE_DAYS = 30
-SHOW_THRESHOLD = 0.25        # ennél kisebb mintavételezett elfogadási esélynél nem mutatjuk
-MIN_EVIDENCE = 3.0           # ennyi (súlyozott) esemény alatt mindig mutatjuk (még nincs mire építeni)
-GENERIC_QUESTION_IDS = {"egyedi", ""}   # ezek nem egy típus, nem tanulunk rájuk
+SHOW_THRESHOLD = 0.25        # below this sampled acceptance chance it is not shown
+MIN_EVIDENCE = 3.0           # below this many (weighted) events it is always shown (nothing to build on yet)
+GENERIC_QUESTION_IDS = {"egyedi", ""}   # these are not a type; no learning on them
 
 
 @dataclass
@@ -55,7 +55,7 @@ class Learner:
         self._rng = random.Random()
 
     def refresh(self) -> None:
-        """A teljes napló újraolvasása (néhány ezer sorig gyors)."""
+        """Re-read the whole log (fast up to a few thousand lines)."""
         edits: dict[str, Stat] = defaultdict(Stat)
         questions: dict[str, Stat] = defaultdict(Stat)
         try:
@@ -81,7 +81,7 @@ class Learner:
                     questions[qid].accepted += w
             for qid in s.get("skipped", []):
                 if qid not in GENERIC_QUESTION_IDS:
-                    questions[qid].rejected += w * 0.5   # kihagyás: gyengébb jel, mint a "mindegy"
+                    questions[qid].rejected += w * 0.5   # skipping is a weaker signal than "doesn't matter"
         self.edits, self.questions = edits, questions
 
     def _show(self, st: Stat | None) -> bool:
@@ -98,7 +98,7 @@ class Learner:
         return self._show(self.questions.get(qid))
 
     def preference_text(self) -> str:
-        """Rövid, a modellnek szóló összefoglaló a tanult szokásokról (a kontextus végére)."""
+        """Short summary of the learned habits for the model (appended to the context)."""
         lines = []
         for cat, st in sorted(self.edits.items(), key=lambda kv: kv[1].mean):
             if st.n < MIN_EVIDENCE:
@@ -115,7 +115,7 @@ class Learner:
         return ("### Learned habits (from the log)\n" + "\n".join(lines)) if lines else ""
 
     def summary_rows(self, lang: str = "hu") -> list[tuple[str, str, float, float, float]]:
-        """(fajta, név, elfogadva, elvetve, átlag) – a heti összefoglalóhoz, a kért nyelven."""
+        """(kind, name, accepted, rejected, mean) – for the weekly summary, in the requested language."""
         en = lang == "en"
         labels = analyzer.CATEGORY_LABELS_EN if en else analyzer.CATEGORY_LABELS
         rows = [("suggestion" if en else "javaslat", labels.get(c, c), s.accepted, s.rejected, s.mean)
