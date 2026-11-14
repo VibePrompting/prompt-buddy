@@ -173,7 +173,7 @@ class EdgeGlow(QWidget):
         p.drawRoundedRect(inner, radius and 9, radius and 9)
 
 
-GHOST = (            # 12×12 pixel-art szellem: X = test, E = szem
+GHOST = (            # 12×12 pixel-art ghost: X = body, E = eye
     "....XXXX....",
     "..XXXXXXXX..",
     ".XXXXXXXXXX.",

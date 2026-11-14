@@ -129,7 +129,7 @@ def test_panel() -> None:
         p = app.InputPanel(lambda *_a: None, cfg)
         idx = p.mode_combo.findData("loop")
         check("the mode in the list, with an icon", idx >= 0 and "🔁" in p.mode_combo.itemText(idx),
-              p.mode_combo.itemText(idx) if idx >= 0 else "nincs")
+              p.mode_combo.itemText(idx) if idx >= 0 else "none")
         p.mode_combo.setCurrentIndex(idx)
         check("selected: prompt_mode = loop", cfg["prompt_mode"] == "loop")
         p.edit.setPlainText("Refaktoráld a Prompt Buddyt, és írj hozzá teszteket, amíg kész nem lesz.")

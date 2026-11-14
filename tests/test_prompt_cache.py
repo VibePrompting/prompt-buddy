@@ -127,7 +127,7 @@ def test_cache_prices() -> None:
     for model, read in (("claude-sonnet-5-5", 2.0 * 0.05), ("claude-opus-5-5", 4.0 * 0.05),
                         ("claude-haiku-5-5", 0.10 * 0.1), ("claude-haiku-4-5", 1.0 * 0.1)):
         c = usage.cost_usd(model, 0, 0, cache_read=m)
-        check(f"{model}: 1 M olvasott token = {read:g} $", abs(c - read) < 1e-9, str(c))
+        check(f"{model}: 1 M read tokens = {read:g} USD", abs(c - read) < 1e-9, str(c))
     c = usage.cost_usd("claude-sonnet-5-5", 0, 0, cache_write=m)
     check("writing is still 1.25x the input price", abs(c - 2.5) < 1e-9, str(c))
     check("the model's read price for a dated id too",

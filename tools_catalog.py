@@ -28,7 +28,7 @@ class Tool:
     kind: str                  # "skill" | "command" | "agent"
     name: str                  # short name: "brainstorming", "docx"
     description: str
-    surfaces: frozenset[str]   # {"claude-code"} vagy {"claude-code", "claude-ai"}
+    surfaces: frozenset[str]   # {"claude-code"} or {"claude-code", "claude-ai"}
 
 
 def _frontmatter(path: Path) -> dict[str, str] | None:

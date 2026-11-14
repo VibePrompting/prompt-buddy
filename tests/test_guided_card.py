@@ -175,11 +175,11 @@ def test_flow(app, pb, shots: Path | None) -> None:
         panel._last_tab = time.monotonic()       # the ghost has just been used up with a Tab
         check("the second of a double Tab does not accept the fix", press(panel, Qt.Key_Tab)
               and len(panel._edits) == 3)
-        check("a Tab elfogadja", press(panel, Qt.Key_Tab) and "null-ellenőrzést" in panel.edit.toPlainText())
+        check("Tab accepts it", press(panel, Qt.Key_Tab) and "null-ellenőrzést" in panel.edit.toPlainText())
         press(panel, Qt.Key_Tab)
         check("the append goes in too", "Írj tesztet is." in panel.edit.toPlainText())
         press(panel, Qt.Key_Backtab)
-        check("a Shift+Tab elveti", "Elvetendő." not in panel.edit.toPlainText() and not panel._edits)
+        check("Shift+Tab rejects it", "Elvetendő." not in panel.edit.toPlainText() and not panel._edits)
 
         panel._qs = [question(), question(multi=True) | {"question": "Melyik fájlok?"},
                      question() | {"question": "Átugrandó?"}, question() | {"question": "Saját?"}]
@@ -209,7 +209,7 @@ def test_flow(app, pb, shots: Path | None) -> None:
         panel._guide_finish()
         check("Done records it", panel._qs[1]["sel"] == ["Publikus API"])
         press(panel, Qt.Key_Backtab)
-        check("a Shift+Tab kihagyja (mindegy)", panel._qs[2]["mindegy"]
+        check("Shift+Tab skips it (mindegy)", panel._qs[2]["mindegy"]
               and panel._current_question() is panel._qs[3])
         panel._guide_typed("Csak a parser")
         check("an own answer is an answer too", panel._qs[3]["own"] == "Csak a parser")
@@ -284,7 +284,7 @@ def test_switch(app, pb) -> None:
             check("the ghost is not cut off", panel.perch.y() >= 0, str(panel.perch.y()))
     panel.apply_theme("classic")
     panel._do_relayout()
-    check("vissza a gombsorra", not panel._guided and panel.bottom.isVisibleTo(panel)
+    check("back to the button row", not panel._guided and panel.bottom.isVisibleTo(panel)
           and panel.mode_combo.parent() is panel.help_actions and panel.guide.isHidden())
     check("the questions are back on the old row", panel.q_toggle.isVisibleTo(panel))
     panel.edit.clear()
@@ -300,7 +300,7 @@ def test_switch(app, pb) -> None:
 def test_dark(app, pb, shots: Path | None) -> None:
     print("Dark mode")
     for theme_id, dark in theme.DARK.items():
-        check(f"{theme_id}: minden token megvan", set(dark) == set(theme.THEMES["classic"]),
+        check(f"{theme_id}: every token present", set(dark) == set(theme.THEMES["classic"]),
               str(set(dark) ^ set(theme.THEMES["classic"])))
         if dark["guided"]:
             check(f"{theme_id}: the guided tokens too",

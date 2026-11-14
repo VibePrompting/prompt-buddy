@@ -180,7 +180,7 @@ class AnalysisError(Exception):
     pass
 
 
-# -- kliens ------------------------------------------------------------------
+# -- client ------------------------------------------------------------------
 _client_lock = threading.Lock()
 _client_cache: tuple[str, object] | None = None
 

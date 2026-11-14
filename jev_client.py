@@ -28,7 +28,7 @@ TIMEOUT_S = 4.0
 BREAKER_FAILS = 3
 BREAKER_PAUSE_S = 60.0
 
-_HTTP_MESSAGES = {401: "j_401", 422: "j_422", 429: "j_429", 529: "j_529"}   # i18n-kulcsok
+_HTTP_MESSAGES = {401: "j_401", 422: "j_422", 429: "j_429", 529: "j_529"}   # i18n keys
 _TRANSIENT = {408, 429, 500, 502, 503, 504, 529}
 
 _lock = threading.Lock()

@@ -127,7 +127,7 @@ def test_append() -> None:
 
 
 def test_default_note_complete() -> None:
-    print("Az alapjegyzet teljes")
+    print("The default note is complete")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
     (tmp / vault.HU.root).mkdir()   # Hungarian vault layout
     vault.ensure(str(tmp))
@@ -147,7 +147,7 @@ def test_default_note_complete() -> None:
     check("built-ins are marked", all(notes[i].builtin for i in BUILTIN_CMDS + BUILTIN_AGENTS if i in notes))
     check("built-in agents have type agent", all(notes[i].kind == "agent" for i in BUILTIN_AGENTS if i in notes))
     check("built-in commands have type command", all(notes[i].kind == "command" for i in BUILTIN_CMDS if i in notes))
-    check("frontmatter: utmutato", "tipus: utmutato" in tools_default.DEFAULT_TOOLS_NOTE)
+    check("frontmatter: tipus: utmutato", "tipus: utmutato" in tools_default.DEFAULT_TOOLS_NOTE)
 
 
 def main() -> int:

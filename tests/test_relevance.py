@@ -52,14 +52,14 @@ def ids(query: str) -> list[int] | None:
 
 
 def test_rank() -> None:
-    print("Relevancia")
+    print("Relevance")
     cases = [
         ("PowerShell szkript kellene, ami a PDF fájlokat egy másik mappába teszi", [0]),
         ("powershell szkript ami a pdf fajlokat mozgatja", [0]),             # without accents
         ("POWERSHELL SZKRIPTET IRJ A FÁJLOKHOZ", [0]),                        # upper case
-        ("Összefoglaló kell a mai értekezletről a vezetőségnek", [1]),        # ragozott alakok
+        ("Összefoglaló kell a mai értekezletről a vezetőségnek", [1]),        # inflected forms
         ("A proforma számlák adatait tedd táblázatba", [2]),
-        ("Írj egy LinkedIn posztot a termékbevezetésről", [3]),                 # vegyes nyelv
+        ("Írj egy LinkedIn posztot a termékbevezetésről", [3]),                 # mixed language
         ("Magyarázd el egy számpéldával, hogyan működik a DCF értékelés", [4]),
         # (known limit: an English prompt and a Hungarian saved prompt sharing a single abbreviation,
         # e.g. "DCF", fall below the threshold; on the real log a lower threshold would let noise through)
@@ -68,7 +68,7 @@ def test_rank() -> None:
     for query, want in cases:
         got = ids(query)
         check(f"„{query[:50]}” → {want}", got is not None and got[:1] == want and
-              all(i in want for i in got), f"kapott: {got}")
+              all(i in want for i in got), f"got: {got}")
     long_doc = ("Javítsd a Prompt Buddy két hibáját. Hibás méret és pozíció az első megjelenéskor: "
                 "a szövegdoboz néha nem illeszkedik a Claude beviteli dobozára, a panel mérete "
                 "gépelés után helyes. Reprodukáld, nevezd meg a gyökérokát, írj tesztet. "
@@ -98,7 +98,7 @@ def test_edges() -> None:
     check("no false merge: értekezletről ≠ értékelést",
           len(set(relevance.terms("értekezletről értékelést"))) == 2,
           str(relevance.terms("értekezletről értékelést")))
-    big = SAVED * 100                                      # 600 mentett prompt
+    big = SAVED * 100                                      # 600 saved prompts
     t = time.perf_counter()
     relevance.rank("PowerShell szkript a PDF fájlokhoz", big)
     ms = (time.perf_counter() - t) * 1000
@@ -128,7 +128,7 @@ def test_panel() -> None:
 
     p._show_tab(1)
     check("empty prompt: every saved prompt is shown", sum(r[1] for r in rows()) == len(SAVED),
-          f"{sum(r[1] for r in rows())} db")
+          f"{sum(r[1] for r in rows())} items")
     p._show_tab(0)
     p.edit.setPlainText("PowerShell szkript kellene a PDF fájlok áthelyezéséhez")
     p._show_tab(1)

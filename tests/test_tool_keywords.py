@@ -97,12 +97,12 @@ def test_missing_and_limit() -> None:
     tools = [Tool(f"x:{i}", "skill", str(i), "d", CODE) for i in range(25)]
     notes = {"x:0": vault.ToolNote(id="x:0")}
     miss = analyzer.missing_tools(tools, notes, limit=20)
-    check("legfeljebb 20", len(miss) == 20, str(len(miss)))
+    check("at most 20", len(miss) == 20, str(len(miss)))
     check("an item in the note is left out", all(t.id != "x:0" for t in miss))
 
 
 def test_fill_gate() -> None:
-    print("Mikor fut (fill_tool_keywords)")
+    print("When it runs (fill_tool_keywords)")
     vp = str(TMP / "vault")
     vault.ensure(vp)
     before = (vault.root(vp) / vault.TOOLS_NOTE).read_text(encoding="utf-8")
@@ -165,7 +165,7 @@ def test_per_item_failure() -> None:
 
 
 def test_unreadable_note() -> None:
-    print("Olvashatatlan jegyzet")
+    print("Unreadable note")
     vp = str(TMP / "vault3")
     vault.ensure(vp)
     p = vault.root(vp) / vault.TOOLS_NOTE

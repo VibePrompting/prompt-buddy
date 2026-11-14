@@ -219,7 +219,7 @@ class ClaudeTracker(QThread):
                 return False, tr("t_no_focus")
             key_combo(VK_CONTROL, VK_A)   # replace the box's previous content
             key_combo(VK_CONTROL, VK_V)
-            time.sleep(0.4)               # a Chromium aszinkron illeszti be
+            time.sleep(0.4)               # Chromium pastes it asynchronously
             if send:
                 key_combo(VK_RETURN)
                 time.sleep(0.3)

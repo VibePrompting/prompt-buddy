@@ -142,7 +142,7 @@ def test_panel() -> None:
         p._maybe_deep()
         check("after the longer pause questions and fixes",
               wait(qapp, lambda: deep() == 1 and f.calls["questions"] == 1) and idle())
-        check("a javaslat megjelenik", wait(qapp, lambda: len(p._edits) == 1))
+        check("the suggestion shows up", wait(qapp, lambda: len(p._edits) == 1))
 
         type_and_pause(BASE.replace("szkriptet", "szkriptett"))
         idle()

@@ -45,7 +45,7 @@ class Recommendation:
     id: str
     kind: str
     name: str
-    label: str           # amit a sor mutat: "/superpowers:brainstorming", "Explore agent", "docx skill"
+    label: str           # what the line shows: "/superpowers:brainstorming", "Explore agent", "docx skill"
     surface: str
     when_hu: str
     when_en: str

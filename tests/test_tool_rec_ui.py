@@ -101,7 +101,7 @@ def main() -> int:
         print("Ctrl+Space")
         type_text(IDEA)
         p._deep_text = IDEA
-        check("Ctrl+Space elfogadja", accept())
+        check("Ctrl+Space accepts", accept())
         check("the text starts with /command", p.edit.toPlainText() == "/superpowers:brainstorming " + IDEA,
               p.edit.toPlainText())
         check("the line disappears", not p.rec_line.isVisibleTo(p))
@@ -137,7 +137,7 @@ def main() -> int:
         print("Ctrl+Shift+Space")
         fresh()
         type_text(IDEA)
-        check("Ctrl+Shift+Space elveti", dismiss() and not p.rec_line.isVisibleTo(p))
+        check("Ctrl+Shift+Space dismisses", dismiss() and not p.rec_line.isVisibleTo(p))
         type_text(IDEA + " még több részlettel")
         check("does not come back for the same prompt", not p.rec_line.isVisibleTo(p))
         p.edit.setPlainText("")
@@ -169,7 +169,7 @@ def main() -> int:
         p._target = "Claude Code (VS Code)"
         note = Path(cfg["vault_path"]) / "50 Prompt Buddy" / "Skill-ajánló.md"
         good = note.read_bytes()
-        note.write_text(note.read_text(encoding="utf-8"), encoding="utf-16")   # nem UTF-8 jegyzet
+        note.write_text(note.read_text(encoding="utf-8"), encoding="utf-16")   # note that is not UTF-8
         scored = []
         orig_score, analyzer.score = analyzer.score, lambda *a, **k: scored.append(1) or orig_score(*a, **k)
         try:
@@ -202,13 +202,13 @@ def main() -> int:
         g.deep_timer.stop()
         g._refresh_rec()
         check("the suggestion is visible", g._rec is not None)
-        check("Ctrl+Space ott is elfogadja", g.eventFilter(g.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_Space,
+        check("Ctrl+Space accepts there too", g.eventFilter(g.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_Space,
               Qt.ControlModifier)) and g.edit.toPlainText().startswith("/superpowers:brainstorming "),
               g.edit.toPlainText())
         g.edit.setPlainText("")
         g.edit.setPlainText(IDEA)
         g._refresh_rec()
-        check("Ctrl+Shift+Space ott is elveti", g.eventFilter(g.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_Space,
+        check("Ctrl+Shift+Space dismisses there too", g.eventFilter(g.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_Space,
               Qt.ControlModifier | Qt.ShiftModifier)) and g._rec is None)
         g.close()
 

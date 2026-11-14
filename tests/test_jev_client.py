@@ -89,7 +89,7 @@ def main() -> int:
     r = analyzer._score_jev("Írj egy összefoglalót a csapatnak, 5 pontban.", cfg, "Általános")
     check("endpoint and Bearer key", SEEN["path"] == "/v1/systemone" and SEEN["auth"] == "Bearer teszt-kulcs")
     check("state = {'prompt': …}", SEEN["body"]["state"]["prompt"].startswith("Írj egy összefoglalót"))
-    check("modell: jev-latest", SEEN["body"]["model"] == "jev-latest")
+    check("model: jev-latest", SEEN["body"]["model"] == "jev-latest")
     qs = SEEN["body"]["questions"]
     check("4 score questions with criteria lists",
           set(qs) == set(analyzer.DIMS) and all(q["type"] == "score" and len(q["criteria"]) == 5

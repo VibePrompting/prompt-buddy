@@ -67,20 +67,20 @@ def by_id(tools) -> dict:
 
 
 def test_plugin_skills(tools) -> None:
-    print("Plugin-skillek")
+    print("Plugin skills")
     ids = [t.id for t in tools]
-    check("superpowers:brainstorming pontosan egyszer", ids.count("superpowers:brainstorming") == 1, str(ids))
+    check("superpowers:brainstorming exactly once", ids.count("superpowers:brainstorming") == 1, str(ids))
     t = by_id(tools).get("superpowers:brainstorming")
     check("description of the fresh version, skill, Claude Code only",
           t is not None and t.description == "Use before creative work" and t.kind == "skill"
           and t.surfaces == frozenset({"claude-code"}) and t.name == "brainstorming", repr(t))
-    check("kikapcsolt plugin eleme nincs", "old:gone" not in ids and "gone" not in ids)
+    check("no item from a disabled plugin", "old:gone" not in ids and "gone" not in ids)
 
 
 def test_plugin_commands_agents(tools) -> None:
     print("Plugin commands and agents")
     d = by_id(tools)
-    check("parancs", d.get("superpowers:x") is not None and d["superpowers:x"].kind == "command")
+    check("command", d.get("superpowers:x") is not None and d["superpowers:x"].kind == "command")
     check("agent", d.get("superpowers:y") is not None and d["superpowers:y"].kind == "agent")
 
 
@@ -96,7 +96,7 @@ def test_user_items(tools) -> None:
 def test_synced_dedup(tools) -> None:
     print("Synced claude.ai skills")
     docs = [t for t in tools if t.name == "docx"]
-    check("egyszer szerepel", len(docs) == 1, str(docs))
+    check("listed once", len(docs) == 1, str(docs))
     if docs:
         check("id and surfaces", docs[0].id == "anthropic-skills:docx"
               and docs[0].surfaces == frozenset({"claude-code", "claude-ai"}), repr(docs[0]))
@@ -122,7 +122,7 @@ def test_broken_files() -> None:
     check("broken installed_plugins.json: no exception", ok)
     d = by_id(tools)
     check("the own and the synced items are there", "sajat" in d and "anthropic-skills:docx" in d)
-    check("plugin-elem nincs", not any(i.startswith("superpowers:") for i in d))
+    check("no plugin item", not any(i.startswith("superpowers:") for i in d))
 
 
 def test_cached() -> None:

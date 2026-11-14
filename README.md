@@ -310,7 +310,8 @@ window and can cost money. They are not part of the automatic test suite.
 
 - Windows only; tested on Python 3.14 only.
 - Using it with claude.ai in a browser is less tested than the desktop app and VS Code.
-- Some parts are still Hungarian: code comments and test output.
+- The Hungarian interface texts, the Hungarian vault templates and the Hungarian test data stay
+  Hungarian on purpose; code comments and test output are in English.
 - Sending goes through the clipboard (Ctrl+A, Ctrl+V, Enter). Text on the clipboard is restored
   afterwards; an image on the clipboard is not.
 - If you put an invalid value into `config.json` by hand (for example `"fix_level": "x"`), Prompt

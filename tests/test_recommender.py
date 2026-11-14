@@ -61,13 +61,13 @@ def test_surface_of() -> None:
 
 def test_match_hu_en() -> None:
     print("Matching in Hungarian and English")
-    check("magyar, ragozott alakok", rid("Szeretnék egy új funkciót tervezni, van egy ötletem")
+    check("Hungarian, inflected forms", rid("Szeretnék egy új funkciót tervezni, van egy ötletem")
           == "superpowers:brainstorming")
-    check("angol", rid("I have an idea for a new feature, let's design it") == "superpowers:brainstorming")
+    check("English", rid("I have an idea for a new feature, let's design it") == "superpowers:brainstorming")
 
 
 def test_no_noise() -> None:
-    print("Nincs zaj")
+    print("No noise")
     for p in ("szia", "köszi, ez jó lett", "Írj egy e-mailt a kollégámnak a holnapi meetingről"):
         check(f"no suggestion: {p!r}", rid(p) is None and rid(p, cands=DEFAULT) is None,
               f"{rid(p)} / {rid(p, cands=DEFAULT)}")
@@ -99,7 +99,7 @@ def test_uninstalled_note_skipped() -> None:
 
 
 def test_default_note_examples() -> None:
-    print("Az alapjegyzettel")
+    print("With the default note")
     for prompt, want in (
             ("Szeretnék egy új funkciót tervezni, van egy ötletem", {"superpowers:brainstorming"}),
             ("Hibát kell keresnem, a teszt elbukik", {"superpowers:systematic-debugging"}),
@@ -117,14 +117,14 @@ def test_insert_text() -> None:
     ex = r.recommend("Keresd meg a projektben, hol van a beállítás betöltése", CANDS, "claude-code", set())
     check("Claude Code, agent, Hungarian (az + vowel)", ex is not None and
           r.insert_text("Keresd meg X", ex, "claude-code", "hu") == "Használd az Explore agentet. Keresd meg X")
-    check("Claude Code, agent, angol", ex is not None and
+    check("Claude Code, agent, English", ex is not None and
           r.insert_text("Find X", ex, "claude-code", "en") == "Use the Explore agent. Find X")
     dx = r.recommend("Készíts egy Word dokumentumot a jelentésből", CANDS, "claude-ai", set())
     check("claude.ai, Hungarian (a + consonant)", dx is not None and
           r.insert_text("Készíts X", dx, "claude-ai", "hu") == "Használd a docx skillt. Készíts X")
-    check("claude.ai, angol", dx is not None and
+    check("claude.ai, English", dx is not None and
           r.insert_text("Make X", dx, "claude-ai", "en") == "Use the docx skill. Make X")
-    check("bizonytalan nyelv → angol", dx is not None and
+    check("unsure language → English", dx is not None and
           r.insert_text("X", dx, "claude-ai", "") == "Use the docx skill. X")
 
 

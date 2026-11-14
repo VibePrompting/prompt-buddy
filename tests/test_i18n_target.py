@@ -60,7 +60,7 @@ def test_table() -> None:
     check("own mode keeps its name", i18n.mode_title("sajat", "Saját mód") == "Saját mód")
     i18n.set_language("xx")
     check("unknown language code → English (primary language)", i18n.current() == "en" and t("rewrite") == "Rewrite")
-    check("ismeretlen kulcs → maga a kulcs", t("nincs_ilyen") == "nincs_ilyen")
+    check("unknown key → the key itself", t("nincs_ilyen") == "nincs_ilyen")
     i18n.set_language("hu")
 
 
@@ -104,9 +104,9 @@ def test_panel() -> None:
                 "ui_lang": "en", "prompt_mode": modes.GENERAL, "target_modes": {}})
     i18n.set_language("en")
     panel = app.InputPanel(lambda *_a: None, cfg)
-    check("angol gombfelirat", panel.rewrite_btn.text() == "Rewrite", panel.rewrite_btn.text())
+    check("English button label", panel.rewrite_btn.text() == "Rewrite", panel.rewrite_btn.text())
     check("English tab", panel.tab_help.text() == "Assist")
-    check("angol szint", panel.level_combo.itemText(2) == "Fixes: Clarify", panel.level_combo.itemText(2))
+    check("English level", panel.level_combo.itemText(2) == "Fixes: Clarify", panel.level_combo.itemText(2))
     idx = panel.mode_combo.findData("kodolas")
     check("English mode name in the list", "Coding & automation" in panel.mode_combo.itemText(idx),
           panel.mode_combo.itemText(idx))

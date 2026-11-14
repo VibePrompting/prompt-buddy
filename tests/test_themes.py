@@ -38,10 +38,10 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def test_tokens() -> None:
-    print("Tokenek")
+    print("Tokens")
     keys = set(theme.THEMES["classic"])
     for theme_id, th in theme.THEMES.items():
-        check(f"{theme_id}: minden token megvan", set(th) == keys, str(keys ^ set(th)))
+        check(f"{theme_id}: every token present", set(th) == keys, str(keys ^ set(th)))
         sheet = theme.style_sheet(th)
         check(f"{theme_id}: the style sheet is built", "#card" in sheet and "{th" not in sheet)
         check(f"{theme_id}: has a display name in Hungarian and English",
@@ -55,7 +55,7 @@ def test_resolve() -> None:
     for bad in (None, "", "nincs ilyen", 3, ["classic"]):
         check(f"a bad value ({bad!r}) does not crash", theme.resolve(bad) == theme.DEFAULT)
     check("a valid id is kept", theme.resolve("butter_paper") == "butter_paper")
-    check("a szint 30 alatt 0", theme.level_of(10) == 0)
+    check("the level is 0 below 30", theme.level_of(10) == 0)
     check("the level is 1 from 87", theme.level_of(100) == 1)
     check("the level is proportional in between", 0.45 < theme.level_of(58.5) < 0.55)
     check("no score: 0", theme.level_of(None) == 0)

@@ -74,7 +74,7 @@ def test_entries() -> None:
     bodies = [s.body for _w, s in got]
     titles = [s.title for _w, s in got]
     check("sent, pasted, saved on quit, abandoned and rewritten all show up",
-          len(got) == 6, f"{len(got)} db: {titles}")
+          len(got) == 6, f"{len(got)} items: {titles}")
     check("the #privát prompt is left out", not any("#privát" in b for b in bodies))
     check("newest first", titles[0].startswith("2026-10-16 10:00"), titles[0])
     check("the rewrite is marked", any(t.endswith("· átírás") for t in titles))
@@ -124,7 +124,7 @@ def test_panel() -> None:
 
     p._show_tab(1)
     check("empty prompt: all are shown, even without manual saves", sum(r[1] for r in rows()) == 6,
-          f"{sum(r[1] for r in rows())} db")
+          f"{sum(r[1] for r in rows())} items")
     p._show_tab(0)
     p.edit.setPlainText("PowerShell szkript kellene a PDF fájlok másolásához")
     p._show_tab(1)

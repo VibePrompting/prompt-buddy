@@ -48,7 +48,7 @@ def test_detect() -> None:
     ]
     for text, want in cases:
         got = lang.detect(text)
-        check(f"detect({text[:38]!r})", got == want, f"várt {want!r}, kapott {got!r}")
+        check(f"detect({text[:38]!r})", got == want, f"expected {want!r}, got {got!r}")
     check("instruction(en) asks for English", "in English" in lang.instruction("en"))
     check("instruction('') asks for the prompt's language", "own language" in lang.instruction(""))
 
@@ -107,7 +107,7 @@ def test_phrase_model() -> None:
     ]
     for text, want in cases:
         got = m.predict(text)
-        check(f"predict({text!r})", got == want, f"várt {want!r}, kapott {got!r}")
+        check(f"predict({text!r})", got == want, f"expected {want!r}, got {got!r}")
     for text in ("", "   ", "Hello.", "🙂🙂", "Valami teljesen ismeretlen szóv"):
         check(f"predict({text!r}) empty", m.predict(text) == "", repr(m.predict(text)))
     check("ALL CAPS continuation", m.predict("KÉRLEK, VÁL").startswith("ASZOLJ"), m.predict("KÉRLEK, VÁL"))
@@ -116,9 +116,9 @@ def test_phrase_model() -> None:
 def test_storage(vault_path: str) -> None:
     print("Storage (saved prompt, vault log)")
     p = saved.save(vault_path, "Write a bullet list for the team about the release", 70)
-    check("mentett prompt: nyelv: en", "nyelv: en" in p.read_text(encoding="utf-8"))
+    check("saved prompt: nyelv: en", "nyelv: en" in p.read_text(encoding="utf-8"))
     p = saved.save(vault_path, "Írj egy felsorolást a csapatnak a kiadásról", None)
-    check("mentett prompt: nyelv: hu", "nyelv: hu" in p.read_text(encoding="utf-8"))
+    check("saved prompt: nyelv: hu", "nyelv: hu" in p.read_text(encoding="utf-8"))
     s = journal.new_session("offline")
     s.update({"action": "send", "final_text": "Write a summary for the team about the release",
               "lang": "en", "target": "Claude Code (VS Code)", "analyses": [],

@@ -70,10 +70,10 @@ class FakeClient:
 def test_prices() -> None:
     print("Prices and cost calculation")
     check("Haiku 4.5: 1 M in + 1 M out = $6", abs(usage.cost_usd("claude-haiku-4-5", 10**6, 10**6) - 6.0) < 1e-9)
-    check("Haiku 5.5 a tizede: 0,60 $", abs(usage.cost_usd("claude-haiku-5-5", 10**6, 10**6) - 0.6) < 1e-9)
+    check("Haiku 5.5 is a tenth: $0.60", abs(usage.cost_usd("claude-haiku-5-5", 10**6, 10**6) - 0.6) < 1e-9)
     check("dated id recognised too", usage.price_of("claude-haiku-4-5-20251001") == (1.0, 5.0))
     check("a different model with a similar name is not mixed up", usage.price_of("claude-haiku-4-55") is None)
-    check("ismeretlen modell: None", usage.cost_usd("jev-latest", 100, 100) is None)
+    check("unknown model: None", usage.cost_usd("jev-latest", 100, 100) is None)
     c = usage.cost_usd("claude-sonnet-5-5", 0, 0, cache_write=10**6, cache_read=10**6)
     check("cache: write 1.25x, read 0.05x of the input price for Sonnet 5.5",
           abs(c - (2.5 + 0.1)) < 1e-9, str(c))
@@ -90,7 +90,7 @@ def test_record_and_summary() -> None:
     usage.record("complete", "valami-uj-modell", SimpleNamespace(input_tokens=10, output_tokens=5), 300)
     usage.record("questions", "claude-haiku-4-5", None, 10)        # without usage: 0 tokens, does not crash
     rows = usage.read_all()
-    check("5 sor", len(rows) == 5, str(len(rows)))
+    check("5 lines", len(rows) == 5, str(len(rows)))
     check("UTC timestamp with a Z suffix", all(r["t_utc"].endswith("Z") for r in rows), rows[0]["t_utc"])
     check("no prompt text in the lines",
           all(set(r) == {"t_utc", "kind", "model", "in", "out", "cache_write", "cache_read",
@@ -113,7 +113,7 @@ def test_record_and_summary() -> None:
     with (usage.USAGE_DIR / "2020-01.jsonl").open("w", encoding="utf-8") as f:
         f.write(json.dumps(old) + "\n")
     check("a line older than 30 days is left out", usage.summary(30)["kinds"]["score"]["calls"] == 2)
-    check("days=None: minden sor", usage.summary(None)["kinds"]["score"]["calls"] == 3)
+    check("days=None: every line", usage.summary(None)["kinds"]["score"]["calls"] == 3)
 
 
 def test_fault_tolerance() -> None:
@@ -185,7 +185,7 @@ def test_english_default() -> None:
     check("unknown language code: English", i18n.current() == "en")
     check("the new keys in English", i18n.t("u_score") == "scoring" and "API usage" in i18n.t("s_usage"))
     i18n.set_language("hu")
-    check("magyarul is", i18n.t("u_score") == "pontozás")
+    check("in Hungarian too", i18n.t("u_score") == "pontozás")
     i18n.set_language("en")
     import promptlog
     check("the #private tag (English) also excludes from the vault", promptlog.is_private("Draft my raise request #private")

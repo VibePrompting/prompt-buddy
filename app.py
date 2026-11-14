@@ -679,7 +679,7 @@ class InputPanel(QWidget):
         self.vocab = completer.PhraseModel()   # personal n-gram (word and phrase completion)
         self._ghost_source = "local"
         self._exit_flushed = False             # whether the save on quit has already run
-        self._lang = ""                        # a prompt felismert nyelve (lang.detect)
+        self._lang = ""                        # the prompt's detected language (lang.detect)
         self._target = ""                      # which surface we are over (tracker Target.name)
         self._mode_src = "user"                # where the mode came from: "user" | "project" | "target"
         self._auto_mode = False                # the program switches the mode (not remembered as a manual choice)
@@ -876,7 +876,7 @@ class InputPanel(QWidget):
         self.guide_timer = QTimer(self, singleShot=True)
         self.guide_timer.timeout.connect(self._render_guide)
 
-        # 2. oldal: mentett promptok
+        # page 2: saved prompts
         self.page_saved = QWidget()
         ps = QVBoxLayout(self.page_saved)
         ps.setContentsMargins(0, 0, 0, 0)
@@ -2426,7 +2426,7 @@ class InputPanel(QWidget):
             _with_prefs(vault.load_context(cfg["vault_path"], project), prefs), mode, language),
             self._rewrite_done)
 
-    # -- projekt-kontextus -------------------------------------------------
+    # -- project context -------------------------------------------------
     def set_project(self, project: str) -> None:
         """The active Claude project (the tracker reads it from the title bar). The button shows
         whether it already has a card in the vault."""
@@ -2523,7 +2523,7 @@ class InputPanel(QWidget):
             self._render_scores(self._scores)   # back to the before state (relayouts)
             self._render_guide()
 
-    # -- mentett promptok -----------------------------------------------
+    # -- saved prompts -----------------------------------------------
     def _save_prompt(self) -> None:
         text = self.edit.toPlainText().strip()
         if not text:

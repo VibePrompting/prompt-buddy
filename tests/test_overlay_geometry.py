@@ -67,7 +67,7 @@ def test_first_show() -> None:
                 p = app.InputPanel(lambda *_a: None, cfg)
                 bottom = 900                           # bottom edge of Claude's box (logical px)
 
-                def place(p=p):                        # mint a Controller.apply
+                def place(p=p):                        # like Controller.apply
                     p.cover(box_w, box_h)
                     p.move(100 - app.PANEL_PAD, bottom + app.PANEL_PAD - p.height())
                 p.resized.connect(place)
@@ -86,7 +86,7 @@ def test_first_show() -> None:
                 check(f"{label}: first show = the height after one letter",
                       first == typed, f"{first} px vs {typed} px")
                 check(f"{label}: the bottom edge at the box's bottom",
-                      first_bottom == bottom + app.PANEL_PAD - 1, f"alsó él {first_bottom}")
+                      first_bottom == bottom + app.PANEL_PAD - 1, f"bottom edge {first_bottom}")
                 p.hide()
                 p.deleteLater()
                 settle()
