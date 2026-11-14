@@ -1,10 +1,10 @@
-"""A telepített skillek, parancsok és agentek felderítése (tools_catalog.py).
+"""Discovery of the installed skills, commands and agents (tools_catalog.py).
 
-Futtatás:
+Run:
     python tests/test_tools_catalog.py
 
-Ideiglenes, kitalált ~/.claude mappával fut (a valódihoz nem nyúl).
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Runs with a temporary, made-up ~/.claude folder (the real one is not touched).
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ FAILS: list[str] = []
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + (f"  ({detail})" if detail else ""))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
     if not ok:
         FAILS.append(name)
 
@@ -71,69 +71,69 @@ def test_plugin_skills(tools) -> None:
     ids = [t.id for t in tools]
     check("superpowers:brainstorming pontosan egyszer", ids.count("superpowers:brainstorming") == 1, str(ids))
     t = by_id(tools).get("superpowers:brainstorming")
-    check("a friss verzió leírása, skill, csak Claude Code",
+    check("description of the fresh version, skill, Claude Code only",
           t is not None and t.description == "Use before creative work" and t.kind == "skill"
           and t.surfaces == frozenset({"claude-code"}) and t.name == "brainstorming", repr(t))
     check("kikapcsolt plugin eleme nincs", "old:gone" not in ids and "gone" not in ids)
 
 
 def test_plugin_commands_agents(tools) -> None:
-    print("Plugin-parancsok és -agentek")
+    print("Plugin commands and agents")
     d = by_id(tools)
     check("parancs", d.get("superpowers:x") is not None and d["superpowers:x"].kind == "command")
     check("agent", d.get("superpowers:y") is not None and d["superpowers:y"].kind == "agent")
 
 
 def test_user_items(tools) -> None:
-    print("Saját elemek")
+    print("Own items")
     d = by_id(tools)
-    check("saját skill", d.get("sajat") is not None and d["sajat"].kind == "skill")
-    check("saját parancs", d.get("c") is not None and d["c"].kind == "command")
-    check("saját agent", d.get("a") is not None and d["a"].kind == "agent")
-    check("a synced mappa nem saját skill", "synced" not in d and "docx" not in d)
+    check("own skill", d.get("sajat") is not None and d["sajat"].kind == "skill")
+    check("own command", d.get("c") is not None and d["c"].kind == "command")
+    check("own agent", d.get("a") is not None and d["a"].kind == "agent")
+    check("the synced folder is not an own skill", "synced" not in d and "docx" not in d)
 
 
 def test_synced_dedup(tools) -> None:
-    print("Szinkronizált claude.ai-skillek")
+    print("Synced claude.ai skills")
     docs = [t for t in tools if t.name == "docx"]
     check("egyszer szerepel", len(docs) == 1, str(docs))
     if docs:
-        check("azonosító és felületek", docs[0].id == "anthropic-skills:docx"
+        check("id and surfaces", docs[0].id == "anthropic-skills:docx"
               and docs[0].surfaces == frozenset({"claude-code", "claude-ai"}), repr(docs[0]))
 
 
 def test_frontmatter(tools) -> None:
     print("Frontmatter")
     d = by_id(tools)
-    check("idézőjel nélküli érték", d.get("superpowers:writing-plans") is not None
+    check("value without quotes", d.get("superpowers:writing-plans") is not None
           and d["superpowers:writing-plans"].description == "Plans")
-    check("frontmatter nélkül: mappanév, üres leírás",
+    check("without frontmatter: folder name, empty description",
           d.get("nofront") is not None and d["nofront"].description == "", repr(d.get("nofront")))
 
 
 def test_broken_files() -> None:
-    print("Sérült fájlok")
+    print("Broken files")
     try:
         tools = tools_catalog.discover(make_home(broken_plugins=True))
         ok = True
     except Exception as exc:  # noqa: BLE001
         tools, ok = [], False
         print("   ", exc)
-    check("hibás installed_plugins.json: nincs kivétel", ok)
+    check("broken installed_plugins.json: no exception", ok)
     d = by_id(tools)
-    check("a saját és a szinkronizált elemek megvannak", "sajat" in d and "anthropic-skills:docx" in d)
+    check("the own and the synced items are there", "sajat" in d and "anthropic-skills:docx" in d)
     check("plugin-elem nincs", not any(i.startswith("superpowers:") for i in d))
 
 
 def test_cached() -> None:
-    print("Gyorsítótár")
+    print("Cache")
     home = make_home()
     a = tools_catalog.cached(home)
     write(home / ".claude" / "skills" / "uj" / "SKILL.md", skill_md("uj", "új"))
     b = tools_catalog.cached(home)
-    check("percen belül ugyanaz a lista", a is b)
+    check("the same list within a minute", a is b)
     c = tools_catalog.cached(home, max_age=0)
-    check("lejárt gyorsítótár: újra felderít", "uj" in by_id(c))
+    check("expired cache: discovers again", "uj" in by_id(c))
 
 
 def main() -> int:
@@ -145,7 +145,7 @@ def main() -> int:
     test_frontmatter(tools)
     test_broken_files()
     test_cached()
-    print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 
 

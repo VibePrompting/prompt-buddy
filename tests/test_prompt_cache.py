@@ -1,19 +1,19 @@
-"""Gyorsítótár a kék javaslatok állandó részére (költségcsökkentés 3. lépés, 2026-11-13).
+"""Cache for the fixed part of the blue suggestions (cost reduction step 3, 2026-11-13).
 
-A javításhívás (autofix, Sonnet 5.5) bemenetének nagy része gépelés közben nem változik: a
-rendszerutasítás, a nyelvi utasítás, a mód, a kontextuskártyák, a szint és a megengedett
-kategóriák. Ez a teszt rögzíti:
-  - az autofix felhasználói üzenete két szövegblokk: az állandó rész (gyorsítótár-jelölővel)
-    és maga a prompt;
-  - két hívás, amelyben csak a prompt más, szó szerint ugyanazt az állandó részt küldi;
-  - a többi hívástípus (pontozás, kérdések) kérése nem változott;
-  - a költségnapló modellenként helyes gyorsítótár-olvasási árral számol.
+Most of the fix call's (autofix, Sonnet 5.5) input does not change while typing: the system
+prompt, the language instruction, the mode, the context cards, the level and the allowed
+categories. This test pins:
+  - the autofix user message is two text blocks: the fixed part (with a cache marker)
+    and the prompt itself;
+  - two calls that differ only in the prompt send the fixed part verbatim the same;
+  - the other call types' requests (scoring, questions) did not change;
+  - the cost log uses the correct per-model cache-read price.
 
-Futtatás:
+Run:
     python tests/test_prompt_cache.py
 
-API nélkül, hamis klienssel, ideiglenes beállítás- és naplómappával.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Without API, with a fake client, temporary settings and log folders.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ FAILS: list[str] = []
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + (f"  ({detail})" if detail else ""))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
     if not ok:
         FAILS.append(name)
 
@@ -89,48 +89,48 @@ def fix(prompt, level=2, mode="Kódolás", context="Projekt: Prompt Buddy"):
 
 
 def test_autofix_request() -> None:
-    print("A javításhívás szerkezete")
+    print("Structure of the fix call")
     req = fix(P1)
     content = req["messages"][0]["content"]
-    check("a felhasználói üzenet két szövegblokk", isinstance(content, list) and len(content) == 2
+    check("the user message is two text blocks", isinstance(content, list) and len(content) == 2
           and all(b.get("type") == "text" for b in content), repr(content)[:200])
     if not (isinstance(content, list) and len(content) == 2):
         return
     head, tail = content
-    check("az első blokkon 5 perces gyorsítótár-jelölő van",
+    check("the first block has a 5-minute cache marker",
           head.get("cache_control") == {"type": "ephemeral"}, str(head.get("cache_control")))
-    check("a második blokkon nincs jelölő", "cache_control" not in tail)
-    check("a prompt csak a második blokkban van", P1 in tail["text"] and P1 not in head["text"])
+    check("the second block has no marker", "cache_control" not in tail)
+    check("the prompt is only in the second block", P1 in tail["text"] and P1 not in head["text"])
     for label in ("MODE:", "CONTEXT:", "LEVEL:", "ALLOWED CATEGORIES:"):
-        check(f"az állandó részben van: {label}", label in head["text"])
-    check("a rendszerutasítás változatlan", req["system"] == analyzer.FIX_SYSTEM)
+        check(f"in the fixed part: {label}", label in head["text"])
+    check("the system prompt is unchanged", req["system"] == analyzer.FIX_SYSTEM)
 
     other = fix(P2)["messages"][0]["content"][0]
-    check("más prompt mellett az állandó rész szó szerint ugyanaz", other == head)
+    check("with another prompt the fixed part is verbatim the same", other == head)
     changed = fix(P1, mode="Írás")["messages"][0]["content"][0]
-    check("más módnál az állandó rész is más", changed["text"] != head["text"])
+    check("with another mode the fixed part differs too", changed["text"] != head["text"])
 
 
 def test_other_calls_unchanged() -> None:
-    print("A többi hívás nem változott")
+    print("The other calls did not change")
     req = call(lambda: analyzer.questions(P1, [], CFG), Q_JSON)
-    check("kérdések: a tartalom egyetlen szöveg, jelölő nélkül",
+    check("questions: the content is one text, without a marker",
           isinstance(req["messages"][0]["content"], str), repr(req["messages"][0]["content"])[:80])
     req = call(lambda: analyzer.score(P1, CFG), S_JSON)
-    check("pontozás: a tartalom egyetlen szöveg, jelölő nélkül",
+    check("scoring: the content is one text, without a marker",
           isinstance(req["messages"][0]["content"], str), repr(req["messages"][0]["content"])[:80])
 
 
 def test_cache_prices() -> None:
-    print("Gyorsítótár-árak a költségnaplóban")
+    print("Cache prices in the cost log")
     m = 10**6
     for model, read in (("claude-sonnet-5-5", 2.0 * 0.05), ("claude-opus-5-5", 4.0 * 0.05),
                         ("claude-haiku-5-5", 0.10 * 0.1), ("claude-haiku-4-5", 1.0 * 0.1)):
         c = usage.cost_usd(model, 0, 0, cache_read=m)
         check(f"{model}: 1 M olvasott token = {read:g} $", abs(c - read) < 1e-9, str(c))
     c = usage.cost_usd("claude-sonnet-5-5", 0, 0, cache_write=m)
-    check("írás továbbra is 1,25× a bemeneti árból", abs(c - 2.5) < 1e-9, str(c))
-    check("dátumos azonosítónál is a modell olvasási ára",
+    check("writing is still 1.25x the input price", abs(c - 2.5) < 1e-9, str(c))
+    check("the model's read price for a dated id too",
           abs(usage.cost_usd("claude-sonnet-5-5-20261101", 0, 0, cache_read=m) - 0.1) < 1e-9)
 
 
@@ -138,7 +138,7 @@ def main() -> int:
     test_autofix_request()
     test_other_calls_unchanged()
     test_cache_prices()
-    print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 
 

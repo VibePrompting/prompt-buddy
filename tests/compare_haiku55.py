@@ -1,18 +1,18 @@
-"""Haiku 5.5 mérés (költségcsökkentés 2. lépés): kiváltható-e vele a drága kör két modellje?
+"""Haiku 5.5 measurement (cost reduction step 2): can it replace the two models of the expensive round?
 
-  kérdések:          claude-haiku-4-5  vs  claude-haiku-5-5
-  javítás (2. szint): claude-sonnet-5-5 vs  claude-haiku-5-5   (mindkettő effort: low)
+  questions:          claude-haiku-4-5  vs  claude-haiku-5-5
+  fixes (level 2):    claude-sonnet-5-5 vs  claude-haiku-5-5   (both effort: low)
 
-A promptok: tests/jev_prompts.py (37) + a helyi napló legutóbbi N valódi promptja (#privát
-nélkül). Mindkét modell ugyanazt a bemenetet kapja (általános vagy a prompt várt módja, a
-valódi kontextuskártyák). Egy független bíró (claude-sonnet-5-5) vakon, véletlen sorrendben
-hasonlítja össze a két kimenetet. Mér: költség, tokenek, válaszidő, hibák (értelmezhetetlen
-vagy levágott válasz), a kódellenőrzésen átjutó javaslatok száma, kitalált tény.
+The prompts: tests/jev_prompts.py (37) + the last N real prompts of the local log (without
+#privát). Both models get the same input (general or the prompt's expected mode, the real
+context cards). An independent judge (claude-sonnet-5-5) compares the two outputs blind, in
+random order. Measures: cost, tokens, latency, errors (unparseable or truncated answer), the
+number of suggestions passing the code checks, invented facts.
 
-VALÓDI API-HÍVÁSOK, KÖLTSÉGE VAN (2026-11-12: kb. 1–2 $). A --budget (USD, alap 2.0) felett
-megáll. Futtatás:
+REAL API CALLS, COSTS MONEY (2026-11-12: about 1–2 USD). Stops above --budget (USD, default
+2.0). Run:
     python tests/compare_haiku55.py [--real 10] [--budget 2.0]
-Jelentés: %APPDATA%\\PromptBuddy\\haiku55_osszevetes.md és .json
+Report: %APPDATA%\\PromptBuddy\\haiku55_osszevetes.md and .json
 """
 
 from __future__ import annotations
@@ -42,15 +42,15 @@ OLD_Q, OLD_FIX, NEW = "claude-haiku-4-5", "claude-sonnet-5-5", "claude-haiku-5-5
 JUDGE = "claude-sonnet-5-5"
 OUT = config.CFG_DIR / "haiku55_osszevetes"
 
-# A Haiku 5.5-nek is low effort jár (az analyzer a "haiku" nevűeknél kihagyja, mert a 4.5 nem
-# fogadja el): a mérés idejére ezt pótoljuk, ahogy egy éles váltásnál is kellene.
+# Haiku 5.5 also gets low effort (the analyser skips it for "haiku" names, because 4.5 does not
+# accept it): it is added for the measurement, as a real switch would need too.
 _orig_ask_full = analyzer._ask_full
 
 
 def _ask_full(model, system, user, max_tokens, schema=None, effort=None, timeout=None, kind="other",
               cached_prefix=""):
     if model == NEW and kind in ("questions", "autofix", "score"):
-        if cached_prefix:      # a mérés idején egyetlen szöveg volt, így maradjon
+        if cached_prefix:      # at the time of the measurement it was a single text, so keep it that way
             user = cached_prefix + "\n\n" + user
         out_cfg: dict = {"effort": "low"}
         if schema:
@@ -110,7 +110,7 @@ def run(fn):
     t0 = time.time()
     try:
         return fn(), "", int((time.time() - t0) * 1000)
-    except Exception as exc:                 # noqa: BLE001 – a hiba maga is mérési adat
+    except Exception as exc:                 # noqa: BLE001 – the error itself is measurement data
         return None, f"{type(exc).__name__}: {exc}", int((time.time() - t0) * 1000)
 
 
@@ -144,7 +144,7 @@ def main() -> int:
     rows = []
     for n, p in enumerate(items, 1):
         if spent_since(start) > args.budget - 0.08:
-            print(f"Keret elérve ({spent_since(start):.2f} $): megállok {n - 1} prompt után.")
+            print(f"Budget reached ({spent_since(start):.2f} USD): stopping after {n - 1} prompts.")
             break
         text = p["prompt"]
         language = lang.detect(text)
@@ -163,8 +163,8 @@ def main() -> int:
                 v, err, _ms = run(lambda: judge(kind, text, row[f"{key}_old"], row[f"{key}_new"]))
                 row[f"{key}_judge"] = v or {"error": err}
         rows.append(row)
-        print(f"{n:2}/{len(items)} {p['id']:4} {language:5} kérdés: {row.get('q_judge', {}).get('winner', '–'):4} "
-              f"javítás: {row.get('f_judge', {}).get('winner', '–'):4} összesen eddig {spent_since(start):.3f} $")
+        print(f"{n:2}/{len(items)} {p['id']:4} {language:5} questions: {row.get('q_judge', {}).get('winner', '–'):4} "
+              f"fixes: {row.get('f_judge', {}).get('winner', '–'):4} total so far {spent_since(start):.3f} USD")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.with_suffix(".json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
     report = summarize(rows, start)

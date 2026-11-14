@@ -1,11 +1,11 @@
-"""A Jev tesztkészlet lefuttatása a valódi Jeven ÉS a Claude Haikun, összevetve.
+"""Runs the Jev test set on the real Jev AND on Claude Haiku, compared.
 
-Kell hozzá mindkét kulcs (a Beállításokban megadva, vagy ANTHROPIC_API_KEY / TYPESAFE_API_KEY).
-Néhány fillérbe kerül (kb. 50 prompt × 2 modell). A jelentés:
-  %APPDATA%\\PromptBuddy\\jev_osszevetes.md  (és a konzolon)
+Both keys are needed (set in Settings, or ANTHROPIC_API_KEY / TYPESAFE_API_KEY).
+Costs a few cents (about 50 prompts x 2 models). The report:
+  %APPDATA%\\PromptBuddy\\jev_osszevetes.md  (and on the console)
 
-Futtatás:  python tests/compare_jev.py            # teljes készlet
-           python tests/compare_jev.py --gyors    # csak A, B, C, F csoport, G nélkül
+Run:  python tests/compare_jev.py            # the full set
+      python tests/compare_jev.py --gyors    # only groups A, B, C, F, without G
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def timed(fn, *args):
 
 
 def both(prompt: str):
-    """(haiku, jev) – mindkettő (eredmény, ms, hiba)."""
+    """(haiku, jev) – both (result, ms, error)."""
     return (timed(analyzer._score_haiku, prompt, CFG, ""),
             timed(analyzer._score_jev, prompt, CFG, ""))
 
@@ -80,10 +80,10 @@ def jev_mode(prompt: str) -> tuple[str, dict]:
 def main() -> int:
     quick = "--gyors" in sys.argv
     if not config.get_typesafe_key():
-        print("Nincs TypeSafe API-kulcs: add meg a Prompt Buddy Beállításaiban (⚙).")
+        print("No TypeSafe API key: set it in Prompt Buddy's Settings (⚙).")
         return 2
     if not config.get_api_key():
-        print("Nincs Anthropic API-kulcs: add meg a Beállításokban (⚙).")
+        print("No Anthropic API key: set it in Settings (⚙).")
         return 2
     analyzer.warm_up()
     ok, msg = jev_client.ping()
@@ -109,7 +109,7 @@ def main() -> int:
             f"{jt if jt is not None else jerr} | {diff} | {hms} | {jms} | "
             f"{f'{exp[0]}–{exp[1]}' if exp else ''} | {hok} | {jok} |")
 
-    # hosszú promptok (D4–D6)
+    # long prompts (D4–D6)
     if not quick:
         thread = ("Re: szállítás késése. Szia, a múlt heti rendelés még nem érkezett meg, a követési "
                   "szám szerint a csomag a raktárban áll. Kérlek, nézzétek meg. Köszi! ") * 25
@@ -198,7 +198,7 @@ def main() -> int:
 
     path = config.CFG_DIR / "jev_osszevetes.md"
     path.write_text("\n".join(LINES) + "\n", encoding="utf-8")
-    print(f"\nJelentés mentve: {path}")
+    print(f"\nReport saved: {path}")
     return 0
 
 

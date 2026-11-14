@@ -1,9 +1,9 @@
-"""Példa loop promptok a Loop engineer mód API-s ellenőrzéséhez (tests/test_loop_mode.py --api).
+"""Example loop prompts for the API check of the Loop engineer mode (tests/test_loop_mode.py --api).
 
-Mindegyik szándékosan hiányos (nincs kész-feltétel, engedély, megállási pont…). `keep`: a
-felhasználó tényei, amelyeknek az átírásban meg kell maradniuk (a `|` egyenértékű alakokat
-választ el, pl. „2 mp|2 másodperc”: a 2026-10-20-i futásban a modell kiírta a mértékegységet);
-`goal`: kell-e külön /goal kész-feltétel blokk.
+Each is incomplete on purpose (no done condition, permission, stop point…). `keep`: the user's
+facts that must survive the rewrite (`|` separates equivalent forms, e.g. "2 mp|2 másodperc": in
+the 2026-10-20 run the model wrote out the unit); `goal`: whether a separate /goal done-condition
+block is needed.
 """
 
 LOOP_PROMPTS = [
@@ -24,7 +24,7 @@ LOOP_PROMPTS = [
      "keep": ["docs"], "goal": False},
 ]
 
-# az átírás kötelező szakaszai: (név, kulcsszavak; a prompt nyelvétől függetlenül elég az egyik)
+# the rewrite's required sections: (name, keywords; one of them is enough regardless of the prompt's language)
 SECTIONS = [
     ("cél és kész-feltétel", ["kész-feltétel", "kész, ha", "késznek", "done", "definition of done",
                               "completion", "success criteria"]),

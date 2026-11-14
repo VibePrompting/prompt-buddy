@@ -1,18 +1,18 @@
-"""ÉLŐ ellenőrzés (kézzel indítandó): a tracker a VS Code-ban mindig az aktív Claude-chat mezőjét
-követi, több Claude Code chat (szerkesztőfülek, oldalsáv) esetén is (2026-10-31-i 1. és 4. hiba).
+"""LIVE check (to be started by hand): in VS Code the tracker always follows the active Claude
+chat's input, also with several Claude Code chats (editor tabs, side bar) (bugs 1 and 4 of 2026-10-31).
 
-Előfeltétel: a VS Code legyen előtérben (innen, a VS Code termináljából indítva az), és
-legyen nyitva legalább két Claude Code chat: két szerkesztőfül ugyanabban a csoportban, és/vagy
-az oldalsávban egy további.
+Prerequisite: VS Code must be in the foreground (it is when started from VS Code's terminal), and
+at least two Claude Code chats must be open: two editor tabs in the same group, and/or
+one more in the side bar.
 
-Futtatás (a VS Code termináljából):
+Run (from VS Code's terminal):
     python tests/live_tracker_tabs.py
 
-Mit csinál: elindítja a valódi ClaudeTrackert, majd UI Automationnel (1) sorban mindegyik
-látható Claude-mezőre fókuszál, (2) a szerkesztőcsoportban átvált egy másik Claude-fülre;
-mindegyik után ellenőrzi, hogy a tracker állapotában a mező helye az aktív chat dobozáé.
-A végén visszaállítja az eredeti fület és fókuszt. Üzenetet nem küld, szöveget nem ír.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba, 2 = az előfeltétel nem teljesül.
+What it does: starts the real ClaudeTracker, then with UI Automation (1) focuses every visible
+Claude input in turn, (2) switches to another Claude tab in the editor group; after each it
+checks that the input position in the tracker's state is the active chat's box.
+At the end it restores the original tab and focus. It sends no message and types no text.
+Exit code: 0 = all checks passed, 1 = at least one failed, 2 = the prerequisite is not met.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ T = tracker.ClaudeTracker
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + (f"  ({detail})" if detail else ""))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
     if not ok:
         FAILS.append(name)
 
@@ -48,11 +48,11 @@ def main() -> int:
     hwnd = tracker.user32.GetForegroundWindow()
     target = tracker.target_for(hwnd)
     if target is None or not target.name.startswith("Claude Code"):
-        print("Előfeltétel: a VS Code legyen előtérben (indítsd a VS Code termináljából).")
+        print("Prerequisite: VS Code must be in the foreground (start it from VS Code's terminal).")
         return 2
     states: list = []
     trk = tracker.ClaudeTracker(os.getpid())
-    state_of = trk._state           # minden ciklus állapota (a changed jelzés eseményhurkot kérne)
+    state_of = trk._state           # state of every cycle (the changed signal would need an event loop)
     trk._state = lambda h, r, t: states.append(s := state_of(h, r, t)) or s
     trk.start()
 
@@ -69,10 +69,10 @@ def main() -> int:
         orig_focus = auto.GetFocusedControl()
         inputs = [c for c, _d in auto.WalkControl(win, maxDepth=target.search_depth)
                   if T._is_input(c, target) and expected(c, target)]
-        print(f"Látható Claude Code mezők: {len(inputs)}")
+        print(f"Visible Claude Code inputs: {len(inputs)}")
         for c in inputs:
             print("  ", c.BoundingRectangle)
-        # fülcsoportok a közös szülő szerint; a tevékenységsáv (Explorer, Search…) kimarad
+        # tab groups by their shared parent; the activity bar (Explorer, Search…) is left out
         groups: dict[tuple, list] = {}
         for c, _d in auto.WalkControl(win, maxDepth=30):
             if c.ControlTypeName == "TabItemControl" and c.GetPattern(auto.PatternId.SelectionItemPattern):
@@ -81,14 +81,14 @@ def main() -> int:
         tabs = [(k, c) for k, v in groups.items() for c in v]
         selected = {k: c for k, c in tabs if c.GetSelectionItemPattern().IsSelected}
         try:
-            print("1) Fókuszváltás a chatek között (mintha a felhasználó másik chatbe kattintana)")
+            print("1) Switching focus between chats (as if the user clicked into another chat)")
             for c in inputs:
                 c.SetFocus()
                 want = expected(c, target)
                 ok = wait_input(want)
-                check(f"a panel helye a fókuszban lévő chat doboza: {want}", ok,
+                check(f"the panel's position is the focused chat's box: {want}", ok,
                       f"tracker: {states[-1].input if states else None}")
-            print("2) Fülváltás a szerkesztőcsoportban (a régi fül eleme a régi helyét adná)")
+            print("2) Switching tabs in the editor group (the old tab's element would give its old position)")
             switched = False
             for group, c in tabs:
                 if c.GetSelectionItemPattern().IsSelected or group not in selected:
@@ -99,20 +99,20 @@ def main() -> int:
                 time.sleep(2.0)
                 f = auto.GetFocusedControl()
                 if not T._is_input(f, target):
-                    selected[group].GetSelectionItemPattern().Select()   # nem Claude-fül: vissza
+                    selected[group].GetSelectionItemPattern().Select()   # not a Claude tab: back
                     time.sleep(1.0)
                     continue
                 want = expected(f, target)
-                print(f"   átváltva: {c.Name!r}; a régi elem most is ezt adja: "
+                print(f"   switched to: {c.Name!r}; the old element now gives: "
                       f"{expected(stale, target) if stale_rect else '—'}")
-                check(f"a panel az új fül dobozához ugrik: {want}", wait_input(want),
+                check(f"the panel jumps to the new tab's box: {want}", wait_input(want),
                       f"tracker: {states[-1].input if states else None}")
-                check("nem a régi (rejtett) fül eleméhez tartozik",
+                check("does not belong to the old (hidden) tab's element",
                       not (stale_rect and states and states[-1].input == stale_rect and stale_rect != want))
                 switched = True
                 break
             if not switched:
-                print("   (nem volt másik Claude-fül ugyanabban a csoportban: ez a lépés kimaradt)")
+                print("   (there was no other Claude tab in the same group: this step was skipped)")
         finally:
             for c in selected.values():
                 try:
@@ -127,9 +127,9 @@ def main() -> int:
     trk.stop()
     print()
     if FAILS:
-        print(f"{len(FAILS)} HIBA: " + "; ".join(FAILS))
+        print(f"{len(FAILS)} FAILED: " + "; ".join(FAILS))
         return 1
-    print("Minden ellenőrzés sikeres.")
+    print("ALL OK")
     return 0
 
 

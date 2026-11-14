@@ -44,7 +44,7 @@ BEST = {"score": 87, "scores": {"cel": 88, "kontextus": 86, "szerkezet": 84, "ko
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + (f"  ({detail})" if detail else ""))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
     if not ok:
         FAILS.append(name)
 

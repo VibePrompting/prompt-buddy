@@ -1,17 +1,17 @@
-"""A kérdések saját modellje (költségcsökkentés 2. lépés, 2026-11-12).
+"""The questions' own model (cost reduction step 2, 2026-11-12).
 
-A Haiku 5.5 mérésen a kérdésekben jobb és kb. 6× olcsóbb volt a Haiku 4.5-nél, de 38-ból 10-szer
-a 700 tokenes korlátba ütközött (levágott válasz, nincs kérdés). Ez a teszt rögzíti:
-  - a kérdések a `questions_model`-t használják, ha nincs, az `analyze_model`-t;
-  - a pontozás továbbra is az `analyze_model`-en fut;
-  - a Haiku 5.5 low effortot kap, a Haiku 4.5 (nem fogadja el) nem;
-  - a kérdéshívás kimeneti korlátja elég a Haiku 5.5-nek.
+In the measurement Haiku 5.5 was better and about 6x cheaper than Haiku 4.5 for questions, but 10
+out of 38 times it hit the 700-token limit (truncated answer, no questions). This test pins:
+  - questions use `questions_model`, falling back to `analyze_model`;
+  - scoring still runs on `analyze_model`;
+  - Haiku 5.5 gets low effort, Haiku 4.5 (which does not accept it) does not;
+  - the question call's output limit is enough for Haiku 5.5.
 
-Futtatás:
+Run:
     python tests/test_questions_model.py
 
-API nélkül, hamis klienssel, ideiglenes beállítás- és naplómappával.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Without API, with a fake client, temporary settings and log folders.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ FAILS: list[str] = []
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + (f"  ({detail})" if detail else ""))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
     if not ok:
         FAILS.append(name)
 
@@ -89,33 +89,33 @@ def score(prompt, cfg):
 def main() -> int:
     base = {"mode": "api", "analyze_model": "claude-haiku-4-5", "rewrite_model": "claude-sonnet-5-5",
             "score_provider": "haiku"}
-    print("Modellválasztás")
+    print("Model choice")
     req = call(questions, Q_JSON, {**base, "questions_model": "claude-haiku-5-5"})
-    check("a kérdések a questions_model-t használják", req["model"] == "claude-haiku-5-5", req["model"])
+    check("questions use questions_model", req["model"] == "claude-haiku-5-5", req["model"])
     req = call(questions, Q_JSON, base)
-    check("questions_model nélkül az analyze_model marad", req["model"] == "claude-haiku-4-5", req["model"])
+    check("without questions_model analyze_model stays", req["model"] == "claude-haiku-4-5", req["model"])
     req = call(score, S_JSON, {**base, "questions_model": "claude-haiku-5-5"})
-    check("a pontozás továbbra is az analyze_model-en fut", req["model"] == "claude-haiku-4-5", req["model"])
+    check("scoring still runs on analyze_model", req["model"] == "claude-haiku-4-5", req["model"])
 
     d = config.DEFAULTS
-    check("alapból a kérdések Haiku 5.5-ön", d.get("questions_model") == "claude-haiku-5-5",
+    check("by default questions run on Haiku 5.5", d.get("questions_model") == "claude-haiku-5-5",
           str(d.get("questions_model")))
-    check("alapból a pontozás és a javítás nem változott",
+    check("by default scoring and fixes did not change",
           (d["analyze_model"], d["rewrite_model"]) == ("claude-haiku-4-5", "claude-sonnet-5-5"))
 
-    print("Effort és kimeneti korlát")
+    print("Effort and output limit")
     req = call(questions, Q_JSON, {**base, "questions_model": "claude-haiku-5-5"})
     eff = req.get("output_config", {}).get("effort")
-    check("a Haiku 5.5 low effortot kap a kérdéseknél", eff == "low", str(eff))
-    check("a kérdések kimeneti korlátja legalább 1500 token", req["max_tokens"] >= 1500, str(req["max_tokens"]))
+    check("Haiku 5.5 gets low effort for questions", eff == "low", str(eff))
+    check("the questions' output limit is at least 1500 tokens", req["max_tokens"] >= 1500, str(req["max_tokens"]))
     req = call(questions, Q_JSON, base)
-    check("a Haiku 4.5 nem kap effortot (nem fogadja el)",
+    check("Haiku 4.5 gets no effort (it does not accept it)",
           "effort" not in req.get("output_config", {}), str(req.get("output_config")))
     req = call(score, S_JSON, base)
-    check("a pontozás kérése nem változott (nincs effort)",
+    check("the scoring request did not change (no effort)",
           "effort" not in req.get("output_config", {}) and req["max_tokens"] == 120, str(req))
 
-    print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 
 

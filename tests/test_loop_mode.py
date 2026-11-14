@@ -40,7 +40,7 @@ IDS = ["cel-kesz", "feladatlista", "egy-lepes", "allapot", "ellenorzes", "engede
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + (f"  ({detail})" if detail else ""))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
     if not ok:
         FAILS.append(name)
 
@@ -204,7 +204,7 @@ def main() -> int:
         test_api()
     print()
     if FAILS:
-        print(f"{len(FAILS)} HIBA: " + "; ".join(FAILS))
+        print(f"{len(FAILS)} FAILED: " + "; ".join(FAILS))
         return 1
     print("ALL OK")
     return 0

@@ -1,10 +1,10 @@
-"""A szövegjóslás nem ajánlhatja fel azt, ami már le van írva (a felhasználó 2026-11-04-i képei).
+"""Predictive text must not offer what is already written (the user's screenshots of 2026-11-04).
 
-Futtatás:
+Run:
     python tests/test_ghost_echo.py
 
-API-hívás nincs: a modell válaszát a teszt adja, a valódi hibás válaszok mintájára.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+No API calls: the test supplies the model's answer, modelled on the real faulty answers.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -32,38 +32,38 @@ def ghost(text: str, answer: str, stop: str = "end_turn") -> str:
 
 def check(name: str, got: str, want: str) -> None:
     ok = got == want
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + ("" if ok else f"  (kapott: {got!r}, várt: {want!r})"))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + ("" if ok else f"  (got: {got!r}, expected: {want!r})"))
     if not ok:
         FAILS.append(name)
 
 
 def main() -> None:
-    print("A képeken látott ismétlések")
-    check("hosszú, szó szerinti ismétlés szóköz után",
+    print("Repetitions seen in the screenshots")
+    check("long verbatim repetition after a space",
           ghost("kiprobáltam az ujitásokat:\nnem tetszik hogy Ctrl+→ kell nyomnom hogy csak a következő "
                 "szót fogadja el ",
                 "nem tetszik hogy Ctrl+→ kell nyomnom hogy csak a következő szót fogadja el, "
                 "szeretném ha egy gombbal"),
           ", szeretném ha egy gombbal")
-    check("javított alakban ismétel",
+    check("repeats in a corrected form",
           ghost("majd ha megvan ellenőrzöd, hogy mindent helyesen konfiguráltunk e majd ",
                 "ellenőrzöd, hogy mindent helyesen konfiguráltunk-e, majd tesztelsz egy egyszerű "
                 "klón paranccsal"),
           "tesztelsz egy egyszerű klón paranccsal")
-    check("átfogalmazza a végét: inkább semmi",
+    check("rewords the end: better nothing",
           ghost("itt vannak az általad kért képek a claude és chatgpt model és effort választás ",
                 "kért képek a claude és chatgpt modell és erőfeszítés szint kiválasztásáról"),
           "")
-    print("Ami eddig is jó volt, marad")
-    check("valódi folytatás szóköz után",
+    print("What was right before stays right")
+    check("real continuation after a space",
           ghost("Írj egy rövid összefoglalót a csapatnak ", "a múlt heti kiadásról"),
           "a múlt heti kiadásról")
-    check("félszó folytatása", ghost("Készíts egy Dokum", "Dokumentumok listáját"), "entumok listáját")
-    check("kész szó után új szó", ghost("explain why it", "it doesn't work here"), " doesn't work here")
-    check("egy-két közös szó nem ismétlés",
+    check("continuing a half word", ghost("Készíts egy Dokum", "Dokumentumok listáját"), "entumok listáját")
+    check("a new word after a finished word", ghost("explain why it", "it doesn't work here"), " doesn't work here")
+    check("one or two shared words are not a repetition",
           ghost("A parser hibát dob a fájl olvasásakor, ", "a hibát naplózd egy külön fájlba"),
           "a hibát naplózd egy külön fájlba")
-    print(f"\n{'Minden ellenőrzés sikeres.' if not FAILS else f'{len(FAILS)} hiba: {FAILS}'}")
+    print(f"\n{'ALL OK' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
     sys.exit(1 if FAILS else 0)
 
 

@@ -1,10 +1,10 @@
-"""Korábbi promptok a Mentett fülön (history.py): kézi mentés nélkül, a helyi naplóból.
+"""Earlier prompts on the Saved tab (history.py): without manual saving, from the local log.
 
-Futtatás:
+Run:
     python tests/test_history.py
 
-Ideiglenes naplóval, vaulttal és beállításfájllal fut (a valódiakhoz nem nyúl), API nélkül.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Runs with a temporary log, vault and settings file (the real ones are not touched), without API.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -34,7 +34,7 @@ VAULT = TMP / "vault"
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
-    print(f"  [{'OK' if ok else 'HIBA'}] {name}" + (f"  ({detail})" if detail else ""))
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
     if not ok:
         FAILS.append(name)
 
@@ -67,48 +67,48 @@ ROWS = [
 
 
 def test_entries() -> None:
-    print("A naplóból olvasott korábbi promptok")
+    print("Earlier prompts read from the log")
     write_journal(ROWS)
     i18n.set_language("hu")
     got = history.entries()
     bodies = [s.body for _w, s in got]
     titles = [s.title for _w, s in got]
-    check("elküldött, beillesztett, kilépéskori, félbehagyott és átírt mind megjelenik",
+    check("sent, pasted, saved on quit, abandoned and rewritten all show up",
           len(got) == 6, f"{len(got)} db: {titles}")
-    check("a #privát prompt kimarad", not any("#privát" in b for b in bodies))
-    check("a legújabb elöl", titles[0].startswith("2026-10-16 10:00"), titles[0])
-    check("az átírás jelölve", any(t.endswith("· átírás") for t in titles))
-    check("a félbehagyott az utolsó elemzett szöveggel", any("proforma" in b for b in bodies)
+    check("the #privát prompt is left out", not any("#privát" in b for b in bodies))
+    check("newest first", titles[0].startswith("2026-10-16 10:00"), titles[0])
+    check("the rewrite is marked", any(t.endswith("· átírás") for t in titles))
+    check("the abandoned one with the last analysed text", any("proforma" in b for b in bodies)
           and any(t.endswith("· félbehagyva") for t in titles))
     i18n.set_language("en")
-    check("angol felületen angol jelölés", history.entries()[0][1].title.endswith("· sent"))
+    check("English mark in the English UI", history.entries()[0][1].title.endswith("· sent"))
     i18n.set_language("hu")
 
 
 def test_merged() -> None:
-    print("Kézi mentés + korábbi promptok egy listában")
+    print("Manual saves + earlier prompts in one list")
     write_journal(ROWS)
-    saved.save(str(VAULT), "Foglald össze a heti értekezlet jegyzetét a vezetőségnek.", None)  # ugyanaz, mint a napló egyik sora
+    saved.save(str(VAULT), "Foglald össze a heti értekezlet jegyzetét a vezetőségnek.", None)  # the same as one of the log's lines
     manual = saved.list_all(str(VAULT))
     items = history.merged(manual)
     texts = [" ".join(s.body.split()) for s in items]
-    check("az azonos szöveg csak egyszer (a kézi mentés marad)",
+    check("identical text only once (the manual save stays)",
           texts.count("Foglald össze a heti értekezlet jegyzetét a vezetőségnek.") == 1
           and any(s.path.suffix == ".md" and "értekezlet" in s.body for s in items))
-    check("összesen 6 tétel (5 napló + 1 kézi, az ismétlés nélkül)", len(items) == 6, str(len(items)))
+    check("6 items in total (5 from the log + 1 manual, without the repeat)", len(items) == 6, str(len(items)))
 
 
 def test_errors() -> None:
-    print("Hibatűrés")
+    print("Fault tolerance")
     write_journal([])
-    check("üres napló: üres lista", history.entries() == [])
+    check("empty log: empty list", history.entries() == [])
     (journal.LOG_DIR / "2026-09.jsonl").write_bytes(b"\xff\xfe\x00 nem utf-8 \x81\x82")
-    check("sérült kódolású naplófájl: nem omlik össze, üres lista", history.entries() == [])
+    check("log file with broken encoding: no crash, empty list", history.entries() == [])
     (journal.LOG_DIR / "2026-09.jsonl").unlink()
 
 
 def test_panel() -> None:
-    print("Mentett fül (offscreen panel)")
+    print("Saved tab (offscreen panel)")
     from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
     import app
@@ -123,20 +123,20 @@ def test_panel() -> None:
                 for i in range(p.saved_list.count())]
 
     p._show_tab(1)
-    check("üres prompt: mind látszik, kézi mentés nélkül is", sum(r[1] for r in rows()) == 6,
+    check("empty prompt: all are shown, even without manual saves", sum(r[1] for r in rows()) == 6,
           f"{sum(r[1] for r in rows())} db")
     p._show_tab(0)
     p.edit.setPlainText("PowerShell szkript kellene a PDF fájlok másolásához")
     p._show_tab(1)
     r = rows()
     shown = [x[0] for x in r if x[1]]
-    check("aktuális prompt: csak a kapcsolódó korábbiak (az eredeti és az átírása)",
+    check("current prompt: only the related earlier ones (the original and its rewrite)",
           len(shown) == 2 and all("PowerShell" in s for s in shown), str([s[:40] for s in shown]))
-    check("az elrejtettekről tájékoztató sor", not r[-1][1], r[-1][0][:50])
+    check("an information line about the hidden ones", not r[-1][1], r[-1][0][:50])
     p.saved_list.itemClicked.emit(p.saved_list.item(0))
-    check("kattintás: betöltés a segédbe", not p.page_help.isHidden()
+    check("click: loads into the assistant", not p.page_help.isHidden()
           and "PowerShell" in p.edit.toPlainText())
-    # sok korábbi prompt: legfeljebb SUGGEST_MAX ajánlás
+    # many earlier prompts: at most SUGGEST_MAX suggestions
     many = [session(f"2026-10-16T12:{m:02d}:00", "send", f"PowerShell szkript a PDF fájlokhoz, {m}. változat")
             for m in range(30)]
     write_journal(ROWS + many)
@@ -144,9 +144,9 @@ def test_panel() -> None:
     p.edit.setPlainText("PowerShell szkript kellene a PDF fájlok másolásához")
     p._show_tab(1)
     shown = [x for x in rows() if x[1]]
-    check(f"sok kapcsolódó: legfeljebb {app.SUGGEST_MAX} ajánlás", len(shown) == app.SUGGEST_MAX,
+    check(f"many related: at most {app.SUGGEST_MAX} suggestions", len(shown) == app.SUGGEST_MAX,
           str(len(shown)))
-    check("a napló érintetlen (csak olvas)", len(journal.read_all()) == len(ROWS) + len(many))
+    check("the log is untouched (read only)", len(journal.read_all()) == len(ROWS) + len(many))
     p.close()
     qapp.processEvents()
 
@@ -158,9 +158,9 @@ def main() -> int:
     test_panel()
     print()
     if FAILS:
-        print(f"{len(FAILS)} HIBA: " + "; ".join(FAILS))
+        print(f"{len(FAILS)} FAILED: " + "; ".join(FAILS))
         return 1
-    print("Minden ellenőrzés sikeres.")
+    print("ALL OK")
     return 0
 
 
