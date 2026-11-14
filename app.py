@@ -1,4 +1,4 @@
-"""Prompt Buddy – beviteli buborék a Claude desktop beviteli mezője fölött."""
+"""Prompt Buddy – input panel over the Claude input box."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import threading
 import time
 import urllib.parse
 
-# a uiautomation már beállítja a DPI-módot, a Qt saját próbálkozása felesleges zaj
+# uiautomation already sets the DPI mode; Qt's own attempt is just noise
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
 from PySide6.QtCore import (QEvent, QLockFile, QPoint, QRect, QRectF, Qt, QThread, QTimer,
@@ -55,17 +55,17 @@ from tracker import ClaudeTracker, State, frame_rect, project_input, window_rect
 from winevents import WindowWatcher
 from winutil import reduced_motion
 
-ORB = 52            # a gömb-widget mérete (a gömb + a fénye)
-GAP = 6             # távolság a beviteli mezőtől
-PANEL_PAD = 14      # a panel átlátszó széle, ebben fénylik a keret
+ORB = 52            # size of the orb widget (the orb + its glow)
+GAP = 6             # distance from the input box
+PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
-HOP_MS = 320         # a szellem ugrása javuló pontszámnál és elfogadott javaslatnál
-RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # a natív beállítás-ablak és a pötty színei
+HOP_MS = 320         # the ghost hops on a better score and on an accepted suggestion
+RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # colours of the native settings window and of the dot
 
 
 class SuggestionBubble(QFrame):
-    """Az aktív javaslat buboréka a kiemelt rész alatt (iPhone-javító mintára):
-    a javasolt csere, a sorszám, és Tab ✓ / Shift+Tab ✕ (egérrel a két gomb)."""
+    """Bubble for the active suggestion under the highlighted part (like the iPhone autocorrect):
+    the suggested replacement, its number, and Tab ✓ / Shift+Tab ✕ (two buttons for the mouse)."""
 
     def __init__(self, parent: QWidget, on_accept, on_reject) -> None:
         super().__init__(parent, objectName="tip")
@@ -106,11 +106,11 @@ class SuggestionBubble(QFrame):
 
     @staticmethod
     def _change_html(find: str, replace: str, dim: str) -> str:
-        """Csak a változás kiemelve: a változatlan eleje és vége halványan, egy szóra
-        rövidítve, a régi rész áthúzva, az új félkövéren (2026-11-12: a teljes cserét
-        félkövéren mutatva a javaslat a felhasználó saját szövegének látszott)."""
+        """Only the change is highlighted: the unchanged start and end faintly, shortened to one
+        word, the old part struck through, the new one in bold (2026-11-12: showing the whole
+        replacement in bold made the suggestion look like the user's own text)."""
         p = analyzer.edit_parts(find, replace)
-        if not p["old"].strip() and not p["new"].strip():      # csak szóköz változik
+        if not p["old"].strip() and not p["new"].strip():      # only whitespace changes
             return f"→ <b>{html.escape(replace)}</b>"
         head, tail = _elided(p["head"], True), _elided(p["tail"], False)
         old, new = p["old"].strip(), p["new"]
@@ -131,24 +131,24 @@ class SuggestionBubble(QFrame):
         return out
 
 
-COMPLETE_PAUSE_MS = 350      # gépelési szünet az AI-folytatás előtt (Haiku ~1 mp)
-# A drága kör (kérdések + kék javaslatok) ritkábban fut, mint a pontozás: 2026-11-12-ig minden
-# 1 mp-es szünet után újraindult, és a fizetett hívások kb. kétharmadának eredményét a következő
-# leütés eldobta. Most hosszabb szünet után, és csak érdemi változásnál (substantive_change).
+COMPLETE_PAUSE_MS = 350      # typing pause before the AI continuation (Haiku ~1 s)
+# The expensive round (questions + blue suggestions) runs less often than scoring: until 2026-11-12
+# it restarted after every 1 s pause, and the next keystroke threw away the result of about two
+# thirds of the paid calls. Now only after a longer pause, and only on a substantive change.
 DEEP_PAUSE_MS = 2500
-DEEP_MIN_WORDS = 8           # ennyi új vagy megváltozott szó már érdemi változás
-COMPLETE_MIN_CHARS = 8       # ennyi szöveg alatt nem kérünk AI-folytatást
-DOUBLE_TAB_S = 0.4           # két Tab ennyin belül = a teljes javaslat elfogadása
-SUGGEST_MAX = 10             # a Mentett fül ennyi kapcsolódó promptot ajánl az aktuálishoz
-GUIDE_SETTLE_MS = 120        # gépelés közben a lépés-sáv ennyit vár, hogy ne villogjon
-PERCH_SIZE = 30              # a kártya tetején ülő szellem mérete
-PERCH_TOP = 32               # a panel felső széle fölötte, hogy a szellem ne vágódjon le
+DEEP_MIN_WORDS = 8           # this many new or changed words is a substantive change
+COMPLETE_MIN_CHARS = 8       # no AI continuation below this much text
+DOUBLE_TAB_S = 0.4           # two Tabs within this = accept the whole suggestion
+SUGGEST_MAX = 10             # the Saved tab suggests this many related prompts for the current one
+GUIDE_SETTLE_MS = 120        # while typing the step bar waits this long, so it does not flicker
+PERCH_SIZE = 30              # size of the ghost sitting on top of the card
+PERCH_TOP = 32               # the panel's top edge sits above it, so the ghost is not cut off
 
-MINDEGY = "(mindegy)"   # a felhasználó szerint a kérdés nem számít: naplózzuk, de nem írjuk át vele
+MINDEGY = "(mindegy)"   # per the user the question does not matter: logged, but not used in the rewrite
 
 
 def _provider_tip(res: dict) -> str:
-    """A pontszám súgója: ki pontozta, mennyi idő alatt (és az összevetés / visszaesés adatai)."""
+    """The score tooltip: who scored it, how long it took (and the comparison / fallback data)."""
     names = {"haiku": "Claude Haiku 4.5", "jev": "Jev (TypeSafe)"}
     tip = t("scored_by", name=names.get(res.get("provider"), "—"))
     if res.get("latency_ms") is not None:
@@ -164,7 +164,7 @@ def _provider_tip(res: dict) -> str:
     return tip
 
 
-# mondathatár: írásjel UTÁN szóköz vagy sortörés (a "v3.5" tizedes pontja nem az)
+# sentence boundary: a space or line break AFTER punctuation (the decimal point in "v3.5" is not one)
 _SENTENCE_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
 
 
@@ -173,8 +173,8 @@ def _sentences(text: str) -> int:
 
 
 def substantive_change(old: str, new: str) -> bool:
-    """Érdemi-e a változás a legutóbbi drága kör szövegéhez képest: legalább DEEP_MIN_WORDS
-    új vagy megváltozott szó, vagy új mondat. Elírás javítása, írásjel, szóköz nem az."""
+    """Is the change substantive compared with the text of the last expensive round: at least
+    DEEP_MIN_WORDS new or changed words, or a new sentence. A typo fix, punctuation or whitespace is not."""
     if not old.strip():
         return bool(new.strip())
     a, b = old.lower().split(), new.lower().split()
@@ -184,7 +184,7 @@ def substantive_change(old: str, new: str) -> bool:
 
 
 def _elided(text: str, last: bool) -> str:
-    """A változatlan szövegrész egy szóra rövidítve: a vége ("…funkció") vagy az eleje."""
+    """The unchanged part shortened to one word: its end ("…funkció") or its start."""
     words = text.split()
     if not words:
         return ""
@@ -193,13 +193,13 @@ def _elided(text: str, last: bool) -> str:
 
 
 def _change_text(e: dict) -> str:
-    """A javaslat egysoros, sima szöveges alakja a lépés-sávhoz és az egér alatti súgóhoz:
-    csak a változás, mint a buborékban ("…funkció + [fájl/modul neve]", "müködik → működik")."""
+    """A one-line plain-text form of the suggestion for the step bar and the hover tooltip:
+    only the change, as in the bubble ("…funkció + [file/module name]", "müködik → működik")."""
     if e["op"] != "replace":
         return f"+ {e['replace']} {t('at_end')}"
     p = analyzer.edit_parts(e["find"], e["replace"])
     old, new = p["old"].strip(), p["new"].strip()
-    if not old and not new:                                   # csak szóköz változik
+    if not old and not new:                                   # only whitespace changes
         return f"→ {e['replace']}"
     if old and new:
         return f"{old} → {new}"
@@ -210,18 +210,18 @@ def _change_text(e: dict) -> str:
 
 
 def _category(cat: str) -> str:
-    """Egy javítás-kategória megjelenített neve a felület nyelvén (ismeretlennél maga az azonosító)."""
+    """Display name of a fix category in the interface language (the id itself if unknown)."""
     label = t("cat_" + cat)
     return cat if label == "cat_" + cat else label
 
 
 def _with_prefs(context: str, prefs: str) -> str:
-    """A kontextuskártyák után a naplóból tanult szokások (ha vannak)."""
+    """The habits learned from the log (if any), after the context cards."""
     return f"{context}\n\n{prefs}" if prefs else context
 
 
 def _answer_of(q: dict) -> str:
-    """Egy kérdés válasza: a kijelölt opciók és a saját válasz, pontosvesszővel."""
+    """A question's answer: the selected options and the own answer, separated by semicolons."""
     return "; ".join(q["sel"] + ([q["own"]] if q["own"] else []))
 
 
@@ -230,16 +230,16 @@ def _is_answered(q: dict) -> bool:
 
 
 def to_logical(x: int, y: int) -> tuple[float, float]:
-    """Fizikai pixel -> Qt logikai pixel a pont szerinti képernyő skálájával."""
+    """Physical pixels -> Qt logical pixels using the scale of the screen at the point."""
     screen = QGuiApplication.screenAt(QPoint(x, y)) or QGuiApplication.primaryScreen()
     dpr = screen.devicePixelRatio()
     return x / dpr, y / dpr
 
 
 class Worker(QThread):
-    """Háttérszál az API-hívásokhoz; a seq alapján a Panel eldobja az elavult választ."""
+    """Background thread for the API calls; the Panel drops stale answers by seq."""
 
-    done = Signal(int, object, str)   # (seq, eredmény, hibaüzenet)
+    done = Signal(int, object, str)   # (seq, result, error message)
 
     def __init__(self, seq: int, fn) -> None:
         super().__init__()
@@ -279,7 +279,7 @@ class Bubble(QWidget):
         self._hop.valueChanged.connect(self._hop_step)
 
     def hop(self) -> None:
-        """Rövid ugrás: a pontszám javult, vagy elfogadott egy javaslatot."""
+        """A short hop: the score improved, or a suggestion was accepted."""
         if self.isVisible() and not reduced_motion():
             self._hop.stop()
             self._hop.start()
@@ -294,14 +294,14 @@ class Bubble(QWidget):
             self.update()
 
     def set_pending(self, pending: bool) -> None:
-        """Kis jelzőpötty: visszajelzésre vár az előző elküldött prompt."""
+        """Small dot: the previous sent prompt is waiting for feedback."""
         self._pending = pending
         self.setToolTip(t("bubble_pending") if pending else "Prompt Buddy")
         self.update()
 
     def paintEvent(self, _event) -> None:
-        bob = 1.5 * math.sin(self._tick / 6) + self._hop_y   # lassú lebegés + ugrás
-        phase = (self._tick // 5) % 2                 # hullámzó szoknya
+        bob = 1.5 * math.sin(self._tick / 6) + self._hop_y   # slow floating + hop
+        phase = (self._tick // 5) % 2                 # waving skirt
         p = QPainter(self)
         paint_ghost(p, QRectF(self.rect()), self._hover, phase, bob)
         if self._pending:
@@ -336,7 +336,7 @@ class SettingsDialog(QDialog):
         self.theme_combo.setCurrentIndex(
             max(0, self.theme_combo.findData(theme.resolve(cfg.get("panel_theme")))))
         self.theme_combo.setToolTip(t("s_theme_tip"))
-        if on_theme:     # élő előnézet; a bezárás mentés nélkül visszaállítja (lásd _open_settings)
+        if on_theme:     # live preview; closing without saving restores it (see _open_settings)
             self.theme_combo.currentIndexChanged.connect(
                 lambda _i: on_theme(self.theme_combo.currentData()))
         self.theme_combo.currentIndexChanged.connect(lambda _i: self._restyle())
@@ -345,7 +345,7 @@ class SettingsDialog(QDialog):
         self.dark.addItem(t("on"), True)
         self.dark.setCurrentIndex(1 if cfg.get("dark_mode", False) else 0)
         self.dark.setToolTip(t("s_dark_tip"))
-        if on_dark:      # ugyanúgy élő előnézet, mint a témaválasztó
+        if on_dark:      # live preview, like the theme picker
             self.dark.currentIndexChanged.connect(lambda _i: on_dark(self.dark.currentData()))
         self.dark.currentIndexChanged.connect(lambda _i: self._restyle())
         self._restyle()
@@ -394,7 +394,7 @@ class SettingsDialog(QDialog):
         self.auto_keywords.addItem(t("off"), False)
         self.auto_keywords.setCurrentIndex(0 if cfg.get("recommend_auto_keywords", False) else 1)
         self.auto_keywords.setToolTip(t("s_auto_keywords_tip", **vault.ui_names(cfg["vault_path"])))
-        # pontozás szolgáltatója: Haiku 4.5 (bevált) vagy Jev (TypeSafe, ~150 ms) vagy mindkettő
+        # scoring provider: Haiku 4.5 (proven) or Jev (TypeSafe, ~150 ms) or both
         self.provider = QComboBox()
         self.provider.addItem(t("s_prov_haiku"), "haiku")
         self.provider.addItem(t("s_prov_jev"), "jev")
@@ -458,7 +458,7 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def _usage_label() -> QLabel:
-        """API-használat hívástípusonként az utolsó 30 napban (usage.py naplója)."""
+        """API usage per call type over the last 30 days (usage.py's log)."""
         s = usage.summary(30)
         if not s["kinds"]:
             lines = [t("s_usage_none")]
@@ -485,15 +485,15 @@ class SettingsDialog(QDialog):
         os.startfile(journal.LOG_DIR)
 
     def _test_jev(self) -> None:
-        """Kulcs- és kapcsolatpróba. A még nem mentett kulcsot is kipróbálja (a megadottat
-        ideiglenesen használja, mentés nélkül)."""
+        """Key and connection test. Also tries a key that is not saved yet (uses the entered one
+        temporarily, without saving it)."""
         typed = self.jev_key.text().strip()
         self.jev_status.setText(t("s_testing"))
         QApplication.processEvents()
         saved_key = config.get_typesafe_key()
         try:
             if typed:
-                config.set_typesafe_key(typed)       # a kliens a tárból olvas; hiba esetén visszaállítjuk
+                config.set_typesafe_key(typed)       # the client reads from the store; restored on error
             jev_client.reset_breaker()
             ok, msg = jev_client.ping()
         except Exception as exc:
@@ -536,7 +536,7 @@ class SettingsDialog(QDialog):
         self.cfg["recommend_tools"] = self.recommend.currentData()
         turned_on = self.auto_keywords.currentData() and not self.cfg.get("recommend_auto_keywords")
         self.cfg["recommend_auto_keywords"] = self.auto_keywords.currentData()
-        if turned_on:              # bekapcsoláskor egyszer, ne csak a következő indításkor
+        if turned_on:              # once when turned on, not only at the next startup
             start_tool_keywords(self.cfg)
         config.save(self.cfg)
         if self.key.text().strip():
@@ -556,21 +556,21 @@ class SettingsDialog(QDialog):
 
 
 class GhostTextEdit(QPlainTextEdit):
-    """Szövegmező halvány "ghost" folytatással a kurzor után (prediktív szöveg).
+    """Text box with a faint "ghost" continuation after the cursor (predictive text).
 
-    A ghost csak rajzolt szöveg, nem része a dokumentumnak; csak akkor látszik, ha a kurzor
-    a szöveg végén áll. Az első sor a kurzor után folytatódik, a többi sortöréssel alatta.
+    The ghost is drawn text only, not part of the document; it shows only when the cursor
+    is at the end of the text. The first line continues after the cursor, the rest below it.
     """
 
-    ghost_changed = Signal()     # a panel ilyenkor újraméri a mezőt (a ghost is férjen el)
+    ghost_changed = Signal()     # the panel then re-measures the box (the ghost must fit too)
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
         self._ghost = ""
-        self.tooltip_for = None    # pozíció -> súgószöveg (kiemelt javaslat), a panel állítja be
+        self.tooltip_for = None    # position -> tooltip text (highlighted suggestion), set by the panel
 
     def viewportEvent(self, event) -> bool:
-        # kiemelt javaslat fölé víve az egeret: a javasolt csere súgóként (ha a buborék ki van kapcsolva)
+        # hovering over a highlighted suggestion: the suggested replacement as a tooltip (if the bubble is off)
         if event.type() == QEvent.ToolTip and self.tooltip_for:
             tip = self.tooltip_for(self.cursorForPosition(event.pos()).position())
             if tip:
@@ -590,8 +590,8 @@ class GhostTextEdit(QPlainTextEdit):
             self.ghost_changed.emit()
 
     def _split_ghost(self, cursor_left: int) -> tuple[str, str, int, int]:
-        """(első sor, maradék, bal szél, jobb szél): az első sorba annyi szó kerül,
-        amennyi a kurzor után kifér; a maradék alá, tördelve."""
+        """(first line, rest, left edge, right edge): the first line gets as many words as fit
+        after the cursor; the rest goes below, wrapped."""
         fm = self.fontMetrics()
         left = int(self.contentOffset().x() + self.document().documentMargin())
         right = self.viewport().width() - 4
@@ -605,8 +605,8 @@ class GhostTextEdit(QPlainTextEdit):
         return first, "", left, right
 
     def ghost_extra_lines(self) -> int:
-        """Hány sorral nyúlik a ghost a szöveg utolsó sora alá (a mező magasításához,
-        hogy a teljes javaslat olvasható legyen)."""
+        """How many lines the ghost extends below the text's last line (to grow the box so the
+        whole suggestion is readable)."""
         if not self._ghost:
             return 0
         end = QTextCursor(self.document())
@@ -636,79 +636,79 @@ class GhostTextEdit(QPlainTextEdit):
 
 
 class InputPanel(QWidget):
-    """Két fül: Segéd (beviteli doboz, kérdések, pontozás, javított prompt) és Mentett promptok.
+    """Two tabs: Assistant (input box, questions, score, improved prompt) and Saved prompts.
 
-    Ctrl+Enter: küldés; Esc: csak beillesztés a Claude mezőjébe.
+    Ctrl+Enter: send; Esc: only paste into Claude's input box.
     """
 
     resized = Signal()
     saved_prompt = Signal(object)   # Path
     feedback_pending = Signal(bool)
-    language_changed = Signal()     # a felület nyelve megváltozott (⚙): gömb, tálca is frissül
-    theme_changed = Signal()        # új téma (⚙): a gömb, a perem és az értesítés is frissül
-    level_changed = Signal(float)   # a pontszámból adódó fényerő (0–1) a perem-fényhez
-    cheer = Signal()                # javult a pontszám vagy elfogadott egy javaslatot: a szellem ugrik
+    language_changed = Signal()     # the interface language changed (⚙): orb and tray are updated too
+    theme_changed = Signal()        # new theme (⚙): the orb, the edge and the notification are updated too
+    level_changed = Signal(float)   # brightness from the score (0–1) for the edge glow
+    cheer = Signal()                # the score improved or a suggestion was accepted: the ghost hops
 
     def __init__(self, deliver, cfg: dict) -> None:
         super().__init__()
         self._deliver, self.cfg = deliver, cfg
-        self._session: dict | None = None      # a napló aktuális munkamenete
-        self._delivering: tuple[str, bool, bool] | None = None   # (szöveg, küld, mentettből)
+        self._session: dict | None = None      # the log's current session
+        self._delivering: tuple[str, bool, bool] | None = None   # (text, send, from saved)
         self._analyzed_text = ""
-        self._pending: dict | None = None       # visszajelzésre váró elküldött munkamenet
+        self._pending: dict | None = None       # sent session waiting for feedback
         self._seq = 0
         self._workers: set[Worker] = set()
         self._suppress = False
-        # kérdések állapota: {"id","question","options","multi","why","sel","own","mindegy"}
+        # question state: {"id","question","options","multi","why","sel","own","mindegy"}
         self._qs: list[dict] = []
-        self._filled: list[dict] = []        # kontextusból kitöltve: {"question","answer","source","on"}
+        self._filled: list[dict] = []        # filled from the context: {"question","answer","source","on"}
         self._sent_answered: list[str] = []
-        self._project = ""                     # az aktív Claude projekt (a fejlécből)
+        self._project = ""                     # the active Claude project (from the title bar)
         self._improved = ""
-        self._scores: dict | None = None   # a szerkesztőben lévő szöveg pontozása
-        self._after: dict | None = None    # a javított prompt pontozása (előnézet alatt)
+        self._scores: dict | None = None   # score of the text in the editor
+        self._after: dict | None = None    # score of the improved prompt (while previewing)
         self._settings: SettingsDialog | None = None
-        self._edits: list[dict] = []           # automatikus javítások (analyzer.autofix) + "cur"
+        self._edits: list[dict] = []           # automatic fixes (analyzer.autofix) + "cur"
         self._edits_level = 0
-        self._active = 0                       # az aktív (erősen kiemelt) javaslat indexe
-        self._t0 = 0.0                         # az aktuális elemzés indulása (válaszidő-méréshez)
+        self._active = 0                       # index of the active (strongly highlighted) suggestion
+        self._t0 = 0.0                         # start of the current analysis (for latency measurement)
         self._modes = modes.load(cfg["vault_path"])
-        # prediktív szöveg: helyi szókincs (háttérben épül) + AI-folytatás rövid szünet után
-        self.learner = Learner()               # naplóból tanult: mit mutasson, mit ne
+        # predictive text: local vocabulary (built in the background) + AI continuation after a short pause
+        self.learner = Learner()               # learned from the log: what to show and what not
         self.learner.refresh()
-        self.vocab = completer.PhraseModel()   # személyes n-gram (szó- és kifejezés-kiegészítés)
+        self.vocab = completer.PhraseModel()   # personal n-gram (word and phrase completion)
         self._ghost_source = "local"
-        self._exit_flushed = False             # a kilépéskori mentés már lefutott-e
+        self._exit_flushed = False             # whether the save on quit has already run
         self._lang = ""                        # a prompt felismert nyelve (lang.detect)
-        self._target = ""                      # melyik felület fölött vagyunk (tracker Target.name)
-        self._mode_src = "user"                # honnan jött a mód: "user" | "project" | "target"
-        self._auto_mode = False                # a program váltja a módot (nem jegyezzük meg kézi választásként)
-        self._guided = False                   # irányított kártya (a téma dönti el, _apply_card_layout)
-        self._tab = 0                          # 0: segéd, 1: mentett promptok
-        self._busy = False                     # irányított kártya: fut az elemzés
-        self._score_open = False               # irányított kártya: a sávok lenyitva
-        self._guide_key: tuple | None = None   # a kirajzolt lépés (csak változáskor mérünk újra)
-        self._draft: list[str] = []            # többválasztós kérdés: a Kész előtti kijelölés
-        self._answer_jobs: list[dict] = []     # mondattá alakítás alatt álló válaszok
+        self._target = ""                      # which surface we are over (tracker Target.name)
+        self._mode_src = "user"                # where the mode came from: "user" | "project" | "target"
+        self._auto_mode = False                # the program switches the mode (not remembered as a manual choice)
+        self._guided = False                   # guided card (the theme decides, _apply_card_layout)
+        self._tab = 0                          # 0: assistant, 1: saved prompts
+        self._busy = False                     # guided card: analysis running
+        self._score_open = False               # guided card: the bars are expanded
+        self._guide_key: tuple | None = None   # the step drawn (re-measured only on change)
+        self._draft: list[str] = []            # multiple-choice question: the selection before Done
+        self._answer_jobs: list[dict] = []     # answers being turned into sentences
         threading.Thread(target=self.vocab.build, args=(cfg["vault_path"],), daemon=True).start()
-        self._cseq = 0                         # a kiegészítés saját sorszáma (elavult eldobása)
-        self._ghost_base = ""                  # a szöveg, amelyhez a ghost tartozik
-        self._last_tab = 0.0                   # az előző Tab ideje (dupla Tab felismerése)
+        self._cseq = 0                         # the completion's own sequence number (drop stale ones)
+        self._ghost_base = ""                  # the text the ghost belongs to
+        self._last_tab = 0.0                   # time of the previous Tab (to detect a double Tab)
         self.ctimer = QTimer(self, singleShot=True)
         self.ctimer.timeout.connect(self._start_completion)
-        # drága kör (kérdések + javítás): saját időzítő, sorszám és foglaltság
+        # expensive round (questions + fixes): own timer, sequence number and busy flag
         self.deep_timer = QTimer(self, singleShot=True)
         self.deep_timer.setInterval(DEEP_PAUSE_MS)
         self.deep_timer.timeout.connect(self._maybe_deep)
-        self._deep_text = ""                    # a legutóbbi drága kör szövege
-        self._deep_analyzed = ""                # ugyanez a naplónak (a kérdések ehhez tartoznak)
+        self._deep_text = ""                    # text of the last expensive round
+        self._deep_analyzed = ""                # the same for the log (the questions belong to it)
         self._deep_seq = 0
-        self._deep_busy = 0                    # futó drága hívások száma
-        self._deep_pending = False             # futás közben változott: a végén egy pótló kör
+        self._deep_busy = 0                    # number of expensive calls running
+        self._deep_pending = False             # changed while running: one catch-up round at the end
         self._deep_force = False
-        self._deep_requested = False           # a következő kör kérve is fut (módváltás, válasz-mondat)
-        self._score_ms: int | None = None      # a drága kör a pontozás előtt is befejeződhet
-        self._deep_t0 = 0.0                    # a drága kör indulása (a válaszidőhöz)
+        self._deep_requested = False           # the next round runs even if requested (mode change, answer sentence)
+        self._score_ms: int | None = None      # the expensive round may also finish before scoring
+        self._deep_t0 = 0.0                    # start of the expensive round (for latency)
 
         self.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
         self.setAttribute(Qt.WA_TranslucentBackground)
@@ -721,7 +721,7 @@ class InputPanel(QWidget):
         self._glow_alpha = theme.current()["glow_min"]
         outer = self.outer = QVBoxLayout(self)
         outer.setContentsMargins(PANEL_PAD, PANEL_PAD, PANEL_PAD, PANEL_PAD)
-        # a Beszélő szellem buboréka a kártya fölött, a szellem mellett kezdődik
+        # the Talking ghost's bubble starts above the card, next to the ghost
         self.speech_row = QWidget()
         sr = QHBoxLayout(self.speech_row)
         sr.setContentsMargins(46, 0, 8, 0)
@@ -731,14 +731,14 @@ class InputPanel(QWidget):
         self.speech_row.hide()
         outer.addWidget(self.speech_row)
         outer.addWidget(card)
-        # A Claude dobozához hasonlóan: szöveg felül, gombsor alul. Minden, ami
-        # ezen felül jön (kérdések, pontszám, diff), a szöveg FÖLÉ kerül, így a
-        # kártya felfelé nő, az alja pedig mindig pontosan a Claude dobozt fedi.
+        # Like Claude's box: text on top, button row at the bottom. Everything that
+        # comes on top of that (questions, score, diff) goes ABOVE the text, so the
+        # card grows upwards and its bottom always covers Claude's box exactly.
         lay = self.card_lay = QVBoxLayout(card)
         lay.setContentsMargins(14, 10, 12, 8)
         lay.setSpacing(6)
 
-        # irányított kártya fejléce: szellem, mód, pontszám, további műveletek
+        # guided card header: ghost, mode, score, more actions
         self.head = QWidget()
         hl = self.head_lay = QHBoxLayout(self.head)
         hl.setContentsMargins(0, 0, 0, 0)
@@ -757,19 +757,19 @@ class InputPanel(QWidget):
         hl.addWidget(self.more_btn)
         self.head.hide()
         lay.addWidget(self.head)
-        self.perch = GhostMark(PERCH_SIZE, self)    # a Beszélő szellem a kártya tetején ül
+        self.perch = GhostMark(PERCH_SIZE, self)    # the Talking ghost sits on top of the card
         self.perch.hide()
         self.cheer.connect(self.head_mark.hop)
         self.cheer.connect(self.perch.hop)
 
-        # a kártya tartalma; a Hajnali keretben ez a fehér lap a kereten belül
+        # the card's content; in Dawn frame this is the white sheet inside the frame
         self.inset = QFrame(objectName="inset")
         inset = self.inset_lay = QVBoxLayout(self.inset)
         inset.setContentsMargins(0, 0, 0, 0)
         inset.setSpacing(6)
         lay.addWidget(self.inset)
 
-        # visszajelzés az előző elküldött promptra adott Claude-válaszról
+        # feedback on Claude's answer to the previous sent prompt
         self.fb_bar = QWidget()
         fb = QVBoxLayout(self.fb_bar)
         fb.setContentsMargins(0, 0, 0, 4)
@@ -797,7 +797,7 @@ class InputPanel(QWidget):
         self.status.hide()
         inset.addWidget(self.status)
 
-        # 1. oldal: segéd
+        # page 1: assistant
         self.page_help = QWidget()
         ph = QVBoxLayout(self.page_help)
         ph.setContentsMargins(0, 0, 0, 0)
@@ -810,14 +810,14 @@ class InputPanel(QWidget):
         self.edit.cursorPositionChanged.connect(self._cursor_moved)
         self.edit.verticalScrollBar().valueChanged.connect(lambda _v: self._place_tip())
 
-        # a kérdések alapból egy lenyitható sor mögött vannak; alapállapotban csak a
-        # pontszámok és a javaslatok látszanak
+        # the questions sit behind a collapsible row by default; in the default state only the
+        # scores and the suggestions are visible
         self.q_toggle = QPushButton(objectName="tab", checkable=True)
         self.q_toggle.setChecked(bool(cfg.get("questions_open", False)))
         self.q_toggle.toggled.connect(self._toggle_questions)
         self.q_toggle.hide()
         ph.addWidget(self.q_toggle, 0, Qt.AlignLeft)
-        self._new_q = 0                        # az utolsó elemzés új kérdéseinek száma
+        self._new_q = 0                        # number of new questions in the last analysis
 
         self.questions = QWidget()
         self.q_lay = QVBoxLayout(self.questions)
@@ -851,10 +851,10 @@ class InputPanel(QWidget):
         ph.addWidget(self.pv_row)
 
         ph.addWidget(self.edit)
-        # skill-/agent-/parancsajánló: egy sor a mező alatt (Tab: beilleszt, Shift+Tab: elvet)
+        # skill / agent / command suggestions: one line under the box (Ctrl+Space: insert, Ctrl+Shift+Space: dismiss)
         self._rec: recommender.Recommendation | None = None
-        self._rec_skip: set[str] = set()       # ennél a promptnál elvetett / már beillesztett elemek
-        self._rec_done = False                 # ennél a promptnál már elfogadott egy ajánlást
+        self._rec_skip: set[str] = set()       # items dismissed / already inserted for this prompt
+        self._rec_done = False                 # a suggestion was already accepted for this prompt
         self.rec_line = QLabel(objectName="toolRec")
         self.rec_line.setWordWrap(True)
         self.rec_line.hide()
@@ -862,10 +862,10 @@ class InputPanel(QWidget):
         self.edit.ghost_changed.connect(self._update_rec_active)
         self.edit.cursorPositionChanged.connect(self._update_rec_active)
         inset.addWidget(self.page_help)
-        # a javaslat-buborék a kártyán belül lebeg, az aktív kiemelés alatt (nem layout-elem)
+        # the suggestion bubble floats inside the card, under the active highlight (not a layout item)
         self.tip = SuggestionBubble(self.card, self._accept_active, self._reject_active)
 
-        # irányított kártya: a következő lépés a szöveg alatt (Beszélő szellem: a buborékban)
+        # guided card: the next step under the text (Talking ghost: in the bubble)
         self.guide = GuideBar()
         self.guide.accepted.connect(self._guide_accept)
         self.guide.rejected.connect(self._guide_reject)
@@ -892,7 +892,7 @@ class InputPanel(QWidget):
         inset.insertWidget(1, self.page_saved)
         inset.addWidget(self.guide)
 
-        # alsó gombsor (a Claude doboz + / mikrofon sorának helyén)
+        # bottom button row (in place of Claude's + / microphone row)
         self.bottom = QWidget()
         bottom = self.bottom_lay = QHBoxLayout(self.bottom)
         bottom.setContentsMargins(0, 0, 0, 0)
@@ -921,9 +921,9 @@ class InputPanel(QWidget):
         gear = self.gear = QPushButton("⚙", objectName="tab")
         gear.clicked.connect(self._open_settings)
 
-        # mód (esetre szabott használat) és az automatikus javítás szintje
+        # mode (task-specific use) and the automatic fix level
         self.mode_combo = QComboBox(objectName="modeChip")
-        # a gombsorban rövid, a lenyíló listában a teljes név látszik
+        # short in the button row, the full name in the drop-down list
         self.mode_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.mode_combo.setMinimumContentsLength(11)
         self.mode_combo.view().setMinimumWidth(260)
@@ -931,13 +931,13 @@ class InputPanel(QWidget):
         self.mode_combo.currentIndexChanged.connect(self._mode_changed)
         self.level_combo = QComboBox()
         for lvl in analyzer.LEVELS:
-            self.level_combo.addItem("", lvl)      # a feliratot a retranslate adja
+            self.level_combo.addItem("", lvl)      # the label comes from retranslate
         self.level_combo.setCurrentIndex(int(cfg.get("fix_level", 2)))
         self.level_combo.currentIndexChanged.connect(self._level_changed)
         ha.addWidget(self.mode_combo)
         ha.addWidget(self.level_combo)
 
-        # a prompt felismert nyelve (HU / EN / HU+EN): a javaslatok és az átírás ezen készülnek
+        # the prompt's detected language (HU / EN / HU+EN): suggestions and the rewrite use it
         self.lang_label = QLabel(objectName="hint")
         self.lang_label.hide()
 
@@ -950,9 +950,9 @@ class InputPanel(QWidget):
         bottom.addWidget(gear)
         lay.addWidget(self.bottom)
         self._cover = (0, 0)
-        self._edit_base = 28                   # a Claude doboz méretéből adódó alapmagasság
-        # a szövegmező és az előnézet a tartalommal nő (felfelé); csak a képernyő
-        # adott hányadánál görget, hogy soha ne legyen rejtett sor
+        self._edit_base = 28                   # base height from the size of Claude's box
+        # the text box and the preview grow with the content (upwards); they scroll only at a
+        # given share of the screen, so no line is ever hidden
         self.edit.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.edit.document().documentLayout().documentSizeChanged.connect(
             lambda _s: self._grow())
@@ -968,7 +968,7 @@ class InputPanel(QWidget):
         self._apply_card_layout()
 
     def retranslate(self) -> None:
-        """A felület szövegei a beállított nyelven (indításkor és nyelvváltáskor)."""
+        """The interface texts in the configured language (at startup and on language change)."""
         self.score_chip.retranslate()
         self.guide.retranslate()
         self.more_btn.setToolTip(t("g_more"))
@@ -999,7 +999,7 @@ class InputPanel(QWidget):
         self._fill_modes()
         if self._pending:
             self.set_pending(self._pending)
-        self._lang = None                      # a nyelvjelző súgója is újraíródik
+        self._lang = None                      # the language indicator's tooltip is rewritten too
         self._update_lang(self.edit.toPlainText())
         self._render_scores(self._scores, self._after)
         if self._qs or self._filled:
@@ -1008,14 +1008,14 @@ class InputPanel(QWidget):
         if self.page_saved.isVisible():
             self._show_tab(1)
 
-    # -- méret ----------------------------------------------------------
+    # -- size -----------------------------------------------------------
     def _relayout(self) -> None:
         QTimer.singleShot(0, self._do_relayout)
 
     def _do_relayout(self) -> None:
         self._fit()
         self.resized.emit()
-        self._place_tip()          # a kiemelés helye a méretváltozással elmozdulhat
+        self._place_tip()          # the highlight may move with the size change
         self._place_perch()
 
     def resizeEvent(self, event) -> None:
@@ -1028,15 +1028,15 @@ class InputPanel(QWidget):
         self.perch.raise_()
 
     def _fit(self) -> None:
-        """Magasság a TÉNYLEGES szélességhez (az adjustSize a sortöréses kérdéseket
-        és a sortörő opciókat a sizeHint-szélességgel számolná, és levágná)."""
+        """Height for the ACTUAL width (adjustSize would compute the wrapped questions and
+        wrapping options with the sizeHint width and cut them off)."""
         lay = self.layout()
-        # Elrejtéskor (pl. kérdések visszacsukása) a beágyazott elrendezések a régi, nagyobb
-        # heightForWidth értéket gyorsítótárban tartják: mérés előtt mindet érvénytelenítjük.
+        # When hiding (e.g. collapsing the questions) the nested layouts keep the old, bigger
+        # heightForWidth value cached: all of them are invalidated before measuring.
         for child in self.findChildren(QLayout):
             child.invalidate()
         lay.invalidate()
-        # a függő LayoutRequest eseményeket előbb feldolgozzuk, különben a régi méretet mérnénk
+        # pending LayoutRequest events are processed first, otherwise we would measure the old size
         QApplication.sendPostedEvents(None, QEvent.LayoutRequest)
         lay.activate()
         w = self.width()
@@ -1044,8 +1044,8 @@ class InputPanel(QWidget):
         self.resize(w, max(h, lay.totalMinimumSize().height()))
 
     def cover(self, width: int, height: int) -> None:
-        """Alapállapotban a kártya pontosan a Claude doboz méretű: a szövegmező
-        annyi helyet kap, amennyi a margók és a gombsor után marad."""
+        """In the default state the card is exactly the size of Claude's box: the text box gets
+        whatever room is left after the margins and the button row."""
         if self._cover == (width, height):
             return
         self._cover = (width, height)
@@ -1056,7 +1056,7 @@ class InputPanel(QWidget):
         self._fit()
 
     def _chrome_height(self) -> int:
-        """A kártyából ennyit visz el minden, ami nem a szövegmező."""
+        """How much of the card everything except the text box takes."""
         m = self.card_lay.contentsMargins()
         spacing = self.card_lay.spacing()
         g = theme.current()["guided"]
@@ -1068,7 +1068,7 @@ class InputPanel(QWidget):
                 + pad.top() + pad.bottom() + guide_h)
 
     def _apply_card_layout(self) -> None:
-        """A téma dönti el az elrendezést: gombsor, vagy irányított kártya (fejléc + egy lépés)."""
+        """The theme decides the layout: button row, or guided card (header + one step)."""
         g = theme.current()["guided"]
         self._guided = bool(g)
         self.head.setVisible(self._guided)
@@ -1086,7 +1086,7 @@ class InputPanel(QWidget):
         self.lang_label.style().polish(self.lang_label)
         self.card_lay.setContentsMargins(*(g["margins"] if g else (14, 10, 12, 8)))
         self.inset_lay.setContentsMargins(*(g["inset_pad"] if g else (0, 0, 0, 0)))
-        # a fejléc helye: a szöveg fölött, a Beszélő szellemnél alatta
+        # position of the header: above the text, below it for the Talking ghost
         self.card_lay.removeWidget(self.head)
         self.card_lay.insertWidget(1 if g and g["head_below"] else 0, self.head)
         self.head_mark.setVisible(bool(g) and not g["speech"])
@@ -1106,8 +1106,8 @@ class InputPanel(QWidget):
         self._render_fixes()
         self._render_scores(self._scores, self._after)
         self._render_guide()
-        # más a kártya kerete, más a szövegmező alapmagassága; a végleges méreteket az áthelyezett
-        # elemek csak a következő körben adják, ezért akkor még egyszer mérünk
+        # the card's frame and the text box's base height differ; the moved items give their final
+        # sizes only in the next round, so we measure once more then
         self._remeasure_cover()
         QTimer.singleShot(0, self._remeasure_cover)
 
@@ -1122,13 +1122,13 @@ class InputPanel(QWidget):
         return scr.availableGeometry().height() if scr else 900
 
     def _grow(self, relayout: bool = True) -> None:
-        """A szövegmező a beírt sorokkal nő (mint a Claude doboza), az előnézet a
-        szöveg hosszával. A felső határ a képernyő hányada; efölött görget."""
+        """The text box grows with the typed lines (like Claude's box), the preview with the
+        text's length. The upper limit is a share of the screen; above it, it scrolls."""
         scr_h = self._screen_h()
-        # szövegmező
+        # text box
         doc = self.edit.document()
-        lines = max(1.0, doc.size().height())      # QPlainTextEdit: a (tördelt) sorok száma
-        lines += self.edit.ghost_extra_lines()      # a prediktív folytatás is férjen el
+        lines = max(1.0, doc.size().height())      # QPlainTextEdit: the number of (wrapped) lines
+        lines += self.edit.ghost_extra_lines()      # the predictive continuation must fit too
         fm = self.edit.fontMetrics()
         want = int(lines * fm.lineSpacing() + 2 * doc.documentMargin()
                    + 2 * self.edit.frameWidth() + 6)
@@ -1136,9 +1136,9 @@ class InputPanel(QWidget):
         changed = False
         if self.edit.height() != edit_h or self.edit.minimumHeight() != edit_h:
             self.edit.setFixedHeight(edit_h)
-            self.edit.ensureCursorVisible()      # a felső határnál a kurzor és a ghost maradjon látható
+            self.edit.ensureCursorVisible()      # at the upper limit the cursor and the ghost stay visible
             changed = True
-        # előnézet (diff)
+        # preview (diff)
         if self.preview.isVisible():
             pd = self.preview.document()
             vw = self.preview.viewport().width()
@@ -1158,7 +1158,7 @@ class InputPanel(QWidget):
             self.status.setVisible(bool(text))
             self._relayout()
 
-    # -- fülek ----------------------------------------------------------
+    # -- tabs -----------------------------------------------------------
     def _show_tab(self, idx: int) -> None:
         self.tab_help.setChecked(idx == 0)
         self.tab_saved.setChecked(idx == 1)
@@ -1177,7 +1177,7 @@ class InputPanel(QWidget):
             self.edit.setFocus()
         self._relayout()
 
-    # -- billentyűk -----------------------------------------------------
+    # -- keys -----------------------------------------------------------
     def eventFilter(self, obj, event) -> bool:
         if obj is self.edit and event.type() == QEvent.KeyPress:
             key, mods = event.key(), event.modifiers()
@@ -1190,8 +1190,8 @@ class InputPanel(QWidget):
             if key == Qt.Key_F5:
                 self._manual_rerun()
                 return True
-            # skill-ajánló: saját gomb (a Tab a szövegjóslásé, a kék javaslaté és az irányított
-            # kártyáé), ezért minden témában és minden más javaslat mellett is működik
+            # skill suggestions: their own key (Tab belongs to predictive text, the blue suggestion and the guided
+            # card), so it works in every theme and next to every other suggestion
             if key == Qt.Key_Space and self._rec and \
                     mods & ~Qt.KeypadModifier in (Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier):
                 if mods & Qt.ShiftModifier:
@@ -1201,10 +1201,10 @@ class InputPanel(QWidget):
                 return True
             if self._guided and self._guided_key(key, mods):
                 return True
-            # az aktív (erősebben kiemelt) javaslat: Tab = elfogad, Shift+Tab = elvet.
-            # Javaslat nélkül a Tab a szokásos módon működik.
-            # prediktív szöveg: ha látszik ghost, a Tab azt fogadja el (a javaslat előtt)
-            # Tab = a következő szó; két gyors Tab (DOUBLE_TAB_S-on belül) = a teljes javaslat
+            # the active (more strongly highlighted) suggestion: Tab = accept, Shift+Tab = reject.
+            # Without a suggestion Tab works as usual.
+            # predictive text: if a ghost is visible, Tab accepts it (before the suggestion)
+            # Tab = the next word; two quick Tabs (within DOUBLE_TAB_S) = the whole suggestion
             if key == Qt.Key_Tab and not mods and self.edit.ghost() and self._ghost_visible():
                 now = time.monotonic()
                 double = now - self._last_tab < DOUBLE_TAB_S
@@ -1212,7 +1212,7 @@ class InputPanel(QWidget):
                 self._accept_ghost(whole=double)
                 return True
             if key == Qt.Key_Right and mods & Qt.ControlModifier and self._ghost_visible():
-                self._accept_ghost(whole=False)          # Ctrl+→: csak a következő szó
+                self._accept_ghost(whole=False)          # Ctrl+→: only the next word
                 return True
             if key == Qt.Key_Tab and not mods and self._edits:
                 self._accept_active()
@@ -1224,13 +1224,13 @@ class InputPanel(QWidget):
 
     def _submit(self, send: bool, text: str | None = None, from_saved: bool = False) -> None:
         if text is None:
-            self._flush_answers()     # a még mondattá nem alakult válasz se vesszen el
+            self._flush_answers()     # an answer not yet turned into a sentence must not be lost either
         text = (text if text is not None else self.edit.toPlainText()).strip()
         if not text:
             self.hide()
             return
         self.timer.stop()
-        self.deep_timer.stop()        # elküldött szövegre már nem fizetünk drága kört
+        self.deep_timer.stop()        # no expensive round is paid for sent text
         self._set_status(t("sending") if send else t("handing"))
         self.edit.setEnabled(False)
         self._delivering = (text, send, from_saved)
@@ -1253,9 +1253,9 @@ class InputPanel(QWidget):
             self._set_status(t("deliver_failed", msg=message))
             self.edit.setFocus()
 
-    # -- napló ----------------------------------------------------------
+    # -- log ------------------------------------------------------------
     def _log(self, fn, *args) -> None:
-        """A napló hibája (pl. zárolt fájl) soha nem akaszthatja meg a használatot."""
+        """A logging error (e.g. a locked file) must never block using the app."""
         try:
             fn(*args)
         except (OSError, KeyError, TypeError) as exc:
@@ -1271,20 +1271,20 @@ class InputPanel(QWidget):
             s = self._session or journal.new_session(self.cfg["mode"])
             scores = self._scores
             self._log(journal.add_answers, s, self._answers)
-            for e in self._edits:      # függőben maradt javaslatok: a felhasználó nem döntött
+            for e in self._edits:      # suggestions left pending: the user did not decide
                 self._log(journal.add_edit, s, self._edits_level, e, "nem döntött")
             self._session = None
         s.update(self._session_meta(text))
         self._log(journal.finish, s, "send" if send else "paste", text, scores)
-        self.vocab.add_text(text)          # a szókincs a saját promptjaidból tanul
-        self.learner.refresh()             # az új elfogadások/elvetések azonnal számítanak
+        self.vocab.add_text(text)          # the vocabulary learns from your own prompts
+        self.learner.refresh()             # new acceptances/rejections count immediately
         if not from_saved:
             self._vault_log(s)
         if send:
             self.set_pending(s)
 
     def _vault_log(self, s: dict) -> None:
-        """A lezárt munkamenet a vault napi Prompt-napló jegyzetébe (ha be van kapcsolva)."""
+        """The finished session into the vault's daily prompt log note (if enabled)."""
         if not self.cfg.get("vault_log", True):
             return
         try:
@@ -1293,9 +1293,9 @@ class InputPanel(QWidget):
             print(f"vault-napló hiba: {exc}", flush=True)
 
     def flush_on_exit(self) -> None:
-        """Kilépéskor (Kilépés menü, Ctrl+C, Windows kijelentkezés/leállítás) a panelben
-        maradt, el nem küldött prompt is a naplóba és a vaultba kerül ("quit" jelöléssel).
-        Egyszer fut le, akkor is, ha több kilépési jelzés érkezik."""
+        """On quit (Quit menu, Ctrl+C, Windows sign-out/shutdown) the unsent prompt left in the
+        panel also goes to the log and the vault (marked "quit").
+        Runs once, even if several quit signals arrive."""
         if self._exit_flushed:
             return
         self._exit_flushed = True
@@ -1304,7 +1304,7 @@ class InputPanel(QWidget):
             return
         s = self._ensure_session()
         self._log(journal.add_answers, s, self._answers)
-        for e in self._edits:          # függőben maradt javaslatok: a felhasználó nem döntött
+        for e in self._edits:          # suggestions left pending: the user did not decide
             self._log(journal.add_edit, s, self._edits_level, e, "nem döntött")
         s.update(self._session_meta(text))
         self._log(journal.finish, s, "quit", text, self._scores)
@@ -1312,8 +1312,8 @@ class InputPanel(QWidget):
         self._session = None
 
     def _vault_log_rewrite(self, s: dict, original: str, rewrite: dict) -> None:
-        """Átíráskor azonnal a vaultba: az eredeti és a javított változat akkor is megmarad,
-        ha a promptot soha nem küldöd el (a munkamenet-bejegyzés később kiegészíti)."""
+        """Into the vault right at rewrite time: the original and the improved version are kept even
+        if you never send the prompt (the session entry completes it later)."""
         if not self.cfg.get("vault_log", True):
             return
         try:
@@ -1330,7 +1330,7 @@ class InputPanel(QWidget):
         return self._session
 
     def set_pending(self, s: dict | None) -> None:
-        """Visszajelzés-kérés az előző elküldött promptra (a panel tetején)."""
+        """Feedback request for the previous sent prompt (at the top of the panel)."""
         self._pending = s
         if s:
             first = " ".join(s.get("final_text", "").split())
@@ -1352,20 +1352,20 @@ class InputPanel(QWidget):
 
     def open(self) -> None:
         if not self.isVisible():
-            self._refresh_modes()          # a módok az Obsidianban szerkeszthetők
+            self._refresh_modes()          # the modes can be edited in Obsidian
             fade_in(self, 180)
-            # A cover() a megjelenés előtt mér, amikor a Qt még nem rendezte el a soha nem
-            # látott gyerekelemeket (elavult méret-gyorsítótár, pl. 359 px a helyes 229 helyett);
-            # utána csak tartalomváltozás mérne újra. Ezért a show() után (még 0 átlátszósággal,
-            # villanás nélkül) újramérünk; a resized jelzés az alsó élt is a helyére teszi.
+            # cover() measures before showing, when Qt has not laid out the never-seen child items yet
+            # (stale size cache, e.g. 359 px instead of the correct 229);
+            # afterwards only a content change would re-measure. So after show() (still at 0 opacity,
+            # without a flash) we measure again; the resized signal also puts the bottom edge in place.
             self._do_relayout()
         self.raise_()
         self.activateWindow()
         (self.search if self.page_saved.isVisible() else self.edit).setFocus()
 
-    # -- pontozás -------------------------------------------------------
+    # -- scoring --------------------------------------------------------
     def _render_scores(self, before: dict | None, after: dict | None = None) -> None:
-        """Nagy pontszám és szempontonkénti sávok; ha van `after`, az előtte → utána változást is."""
+        """Big score and per-dimension bars; with `after`, also the before → after change."""
         shown = after or before
         if not shown:
             self.score_view.clear()
@@ -1388,17 +1388,17 @@ class InputPanel(QWidget):
         self._relayout()
 
     def _score_level(self, level: float) -> None:
-        """A pontszámmal együtt erősödik a kártya napfelkeltéje, fénye és a perem."""
+        """The card's sunrise, glow and edge grow stronger with the score."""
         self.card.set_level(level)
         th = theme.current()
         alpha = int(th["glow_min"] + (th["glow_max"] - th["glow_min"]) * level)
-        if abs(alpha - self._glow_alpha) >= 6:     # az árnyék újraszámolása drága, ritkítjuk
+        if abs(alpha - self._glow_alpha) >= 6:     # recomputing the shadow is expensive; throttled
             self._glow_alpha = alpha
             self._card_glow.setColor(QColor(*th["glow"], alpha))
         self.level_changed.emit(level)
 
     def apply_theme(self, theme_id: object) -> None:
-        """Téma váltása futás közben: a beállításokból élő előnézetként is hívódik."""
+        """Switch the theme at runtime: also called from Settings as a live preview."""
         theme.set_current(theme_id)
         th = theme.current()
         self.setStyleSheet(theme.style_sheet(th))
@@ -1412,23 +1412,23 @@ class InputPanel(QWidget):
         self._relayout()
 
     def apply_dark(self, on: object) -> None:
-        """Sötét mód váltása futás közben; a beállításokból élő előnézetként is hívódik."""
+        """Switch dark mode at runtime; also called from Settings as a live preview."""
         theme.set_dark(on)
         self.apply_theme(theme.current_id())
 
-    # -- elemzés --------------------------------------------------------
+    # -- analysis -------------------------------------------------------
     def _on_text(self) -> None:
         if self._suppress:
             return
         self._hide_preview()
         self._after = None
-        self._seq += 1          # a futó elemzés/átírás eredménye elavult
+        self._seq += 1          # the result of the running analysis/rewrite is stale
         self.rewrite_btn.setEnabled(True)
         text = self.edit.toPlainText().strip()
         if text:
             self._ensure_session()
         elif self._session is not None:
-            # kitörölte a szöveget: félbehagyott munkamenet (csak ha volt elemzés)
+            # the text was deleted: an abandoned session (only if there was an analysis)
             if self._session["analyses"]:
                 self._log(journal.add_answers, self._session, self._answers)
                 self._session.update(self._session_meta(self._session["analyses"][0]["text"]))
@@ -1436,12 +1436,12 @@ class InputPanel(QWidget):
                 self._vault_log(self._session)
             self._session = None
         self._update_lang(text)
-        # a javaslatok közül csak az érvényesek maradnak: ha a kiemelt részbe belegépelt,
-        # az a javaslat elvész; máshol gépelve a kiemelés a helyén marad (QTextCursor követi)
+        # only the valid suggestions stay: typing into a highlighted part loses that
+        # suggestion; typing elsewhere keeps the highlight in place (QTextCursor follows it)
         self._edits = [e for e in self._edits if self._edit_valid(e)]
         self._render_fixes()
         if len(text) >= self.cfg["min_chars"]:
-            self._render_scores(self._scores)   # a régi pontszám marad az újraelemzésig
+            self._render_scores(self._scores)   # the old score stays until the re-analysis
             self.timer.start(self.cfg["pause_ms"])
             self.deep_timer.start(DEEP_PAUSE_MS)
         else:
@@ -1450,8 +1450,8 @@ class InputPanel(QWidget):
             self._reset_suggestions()
 
     def _run(self, fn, slot, new_seq: bool = True) -> None:
-        """Háttérszálon futtat; a `seq` alapján az elavult eredményt eldobjuk.
-        new_seq=False: ugyanahhoz a körhöz tartozó párhuzamos hívás (pl. pontszám + kérdések)."""
+        """Runs on a background thread; stale results are dropped by `seq`.
+        new_seq=False: a parallel call belonging to the same round (e.g. score + questions)."""
         if new_seq:
             self._seq += 1
         w = Worker(self._seq, fn)
@@ -1465,9 +1465,9 @@ class InputPanel(QWidget):
             slot(res, err)
 
     def _start_analysis(self) -> None:
-        """A rövid gépelési szünet után csak pontoz (a Jev szinte ingyenes, ~1 mp). A kérdések és
-        az automatikus javítás a drága kör (_maybe_deep), hosszabb szünet után."""
-        self._refresh_rec()             # helyben, API nélkül (offline módban is)
+        """After the short typing pause it only scores (Jev is almost free, ~1 s). Questions and
+        automatic fixes are the expensive round (_maybe_deep), after a longer pause."""
+        self._refresh_rec()             # locally, without API (in offline mode too)
         text, cfg = self.edit.toPlainText().strip(), dict(self.cfg)
         self._analyzed_text = text
         self._t0 = time.time()
@@ -1478,8 +1478,8 @@ class InputPanel(QWidget):
                   self._scores_done, new_seq=False)
 
     def _maybe_deep(self, force: bool = False) -> None:
-        """Drága kör (kérdések + javítás): csak érdemi változásnál (vagy kérésre), és egyszerre
-        csak egy fut; ha futás közben változott a szöveg, a végén egyetlen pótló kör jön."""
+        """Expensive round (questions + fixes): only on a substantive change (or on request), and
+        only one at a time; if the text changed while it ran, one catch-up round follows at the end."""
         text = self.edit.toPlainText().strip()
         if len(text) < self.cfg["min_chars"]:
             return
@@ -1493,18 +1493,18 @@ class InputPanel(QWidget):
             self._start_deep(text)
 
     def _deep_ms(self) -> int:
-        """A drága kör eddigi ideje (a naplóba; a pontozás külön időzítővel indul)."""
+        """Time of the expensive round so far (for the log; scoring starts with its own timer)."""
         return int((time.time() - self._deep_t0) * 1000)
 
     def _manual_rerun(self) -> None:
-        """↻ gomb / F5: azonnali újraelemzés, változástól függetlenül."""
+        """↻ button / F5: immediate re-analysis, regardless of changes."""
         if len(self.edit.toPlainText().strip()) >= self.cfg["min_chars"]:
             self.timer.start(0)
             self._maybe_deep(force=True)
 
     def _run_deep(self, fn, slot) -> None:
-        """Mint a _run, de a drága kör saját sorszámával: a közben gépelt pár betű nem dobja el
-        a már kifizetett eredményt (a javaslatokat a _fix_done a mostani szövegben keresi meg)."""
+        """Like _run, but with the expensive round's own sequence number: a few letters typed
+        meanwhile do not throw away the already paid result (_fix_done finds the suggestions in the current text)."""
         self._deep_busy += 1
         w = Worker(self._deep_seq, fn)
         self._workers.add(w)
@@ -1525,25 +1525,25 @@ class InputPanel(QWidget):
             self._maybe_deep(force)
 
     def _start_deep(self, text: str) -> None:
-        """Két párhuzamos hívás: kérdések (~3-4 mp) és, ha be van kapcsolva, automatikus
-        javítás. Mindegyik a saját eredményét jeleníti meg, amint megjön."""
+        """Two parallel calls: questions (~3-4 s) and, if enabled, automatic fixes. Each
+        shows its own result as soon as it arrives."""
         cfg = dict(self.cfg)
         self._deep_seq += 1
         self._deep_t0 = time.time()
         self._deep_text = self._deep_analyzed = text
-        # a megválaszolt kérdések pillanatképe: a válasz `covered` sorszámai erre vonatkoznak
+        # snapshot of the answered questions: the answer's `covered` indexes refer to it
         answered = [{"id": q["id"], "question": q["question"], "answer": _answer_of(q) or MINDEGY}
                     for q in self._qs if _is_answered(q)]
         self._sent_answered = [a["question"] for a in answered]
-        if self._guided:               # a kártya nem ugrál: a szám halványul, a sáv jelzi
+        if self._guided:               # the card does not jump: the number fades, the bar shows it
             self._busy = True
             self.score_chip.set_busy(True)
             self._refresh_guide()
         else:
             self._set_status(t("analyzing"))
         project, mode, path = self._project, self._mode_text(), cfg["vault_path"]
-        prefs = self.learner.preference_text()     # a naplóból tanult szokások a modellnek
-        language = self._lang                      # egy körön belül mindkét hívás ugyanazt kapja
+        prefs = self.learner.preference_text()     # the habits learned from the log, for the model
+        language = self._lang                      # within one round both calls get the same
         self._run_deep(lambda: analyzer.questions(text, vault.load_bank(path), cfg, answered,
                                                   _with_prefs(vault.load_context(path, project), prefs),
                                                   mode, language),
@@ -1556,7 +1556,7 @@ class InputPanel(QWidget):
                            lambda res, err: self._fix_done(res, err, level))
 
     def _update_lang(self, text: str) -> None:
-        """A prompt nyelvének felismerése gépelés közben (olcsó heurisztika) + a jelző."""
+        """Detecting the prompt's language while typing (cheap heuristic) + the indicator."""
         prev, self._lang = self._lang, lang.detect(text)
         short = lang.SHORT.get(self._lang, "")
         if prev is None or short != self.lang_label.text() or \
@@ -1567,22 +1567,22 @@ class InputPanel(QWidget):
             self.lang_label.setVisible(bool(short))
 
     def _session_meta(self, text: str) -> dict:
-        """A naplóba kerülő környezet: mód, projekt, felület és a prompt nyelve."""
+        """The context that goes to the log: mode, project, surface and the prompt's language."""
         return {"prompt_mode": self.cfg.get("prompt_mode", ""), "project": self._project,
                 "target": self._target, "lang": lang.detect(text)}
 
     def set_target(self, target: str) -> None:
-        """Melyik Claude-felület fölött vagyunk (desktop, claude.ai, Claude Code). Felület-profil:
-        a felületen utoljára választott mód (Claude Code-ban alapból Kódolás); a projektkártya
-        `pb_mod:` mezője ezt felülírja."""
+        """Which Claude surface we are over (desktop, claude.ai, Claude Code). Surface profile:
+        the mode last chosen on the surface (Coding by default in Claude Code); the project
+        card's `pb_mod:` field overrides it."""
         if not target or target == self._target:
             return
         old, self._target = self._target, target
         self.setToolTip(f"Prompt Buddy · {target}")
-        if hasattr(self, "rec_line"):      # a régi felület ajánlása itt nem biztos, hogy indítható
+        if hasattr(self, "rec_line"):      # the old surface's suggestion may not be launchable here
             self._refresh_rec()
-        # az elhagyott felület megjegyzi a módját (különben a Claude Code Kódolás módja
-        # „átragadna” a desktop appra); a projektkártyából jövő mód nem a felületé
+        # the surface being left remembers its mode (otherwise Claude Code's Coding mode would
+        # "stick" to the desktop app); a mode from the project card does not belong to the surface
         if old and self._mode_src != "project":
             self._remember_target_mode(old)
         if modes.project_mode(self.cfg["vault_path"], self._project):
@@ -1600,7 +1600,7 @@ class InputPanel(QWidget):
         config.save(self.cfg)
 
     def _mode_text(self) -> str:
-        """A mód szövege a modellnek, a felület megjegyzésével (pl. Claude Code: ágens)."""
+        """The mode text for the model, with the surface note (e.g. Claude Code: agent)."""
         return modes.with_target(self._mode().text, self._target)
 
     def _mode_title(self, m: modes.Mode | None = None) -> str:
@@ -1631,14 +1631,14 @@ class InputPanel(QWidget):
             self._set_status(f"⚠ {err}")
             return
         s = self._ensure_session()
-        self._log(journal.add_answers, s, self._answers)   # az eddig adott válaszok
+        self._log(journal.add_answers, s, self._answers)   # the answers given so far
         scores = self._scores if self._score_ms is not None else {}
         self._log(journal.add_analysis, s, self._deep_analyzed, {**(scores or {}), **res},
                   self.cfg.get("prompt_mode", ""),
                   {"score": self._score_ms, "questions": self._deep_ms()})
 
-        # A megválaszolt kérdés marad, KIVÉVE ha a prompt már maga tartalmazza a választ
-        # (a felhasználó beleírta). A megválaszolatlanok helyére jönnek az újak.
+        # An answered question stays, EXCEPT if the prompt itself already contains the answer
+        # (the user wrote it in). New ones take the place of the unanswered ones.
         covered = {self._sent_answered[i] for i in res.get("covered", [])
                    if i < len(self._sent_answered)}
         keep = [q for q in self._qs if _is_answered(q) and q["question"] not in covered]
@@ -1646,7 +1646,7 @@ class InputPanel(QWidget):
         kept = {q["question"] for q in keep}
         new = [{**q, "sel": [], "own": "", "mindegy": False}
                for q in res["questions"] if q["question"] not in kept
-               and self.learner.allow_question(q.get("id", ""))]   # tanult: többnyire kihagyod
+               and self.learner.allow_question(q.get("id", ""))]   # learned: you mostly skip it
         self._qs = keep + new[:3]
         off = {f["question"] for f in self._filled if not f["on"]}
         self._filled = [{**f, "on": f["question"] not in off} for f in res.get("filled", [])]
@@ -1666,7 +1666,7 @@ class InputPanel(QWidget):
         self._deep_seq += 1
         self._deep_text, self._deep_pending = "", False
         self._deep_force = self._deep_requested = False
-        self._rec, self._rec_skip, self._rec_done = None, set(), False   # új prompt: újra jöhet ajánlás
+        self._rec, self._rec_skip, self._rec_done = None, set(), False   # new prompt: suggestions may come again
         self._render_rec()
         self.score_chip.set_busy(False)
         self._render_fixes()
@@ -1676,7 +1676,7 @@ class InputPanel(QWidget):
         self._show_questions()
         self._set_status("")
 
-    # -- kérdések lenyitható sora -------------------------------------------
+    # -- collapsible questions row ----------------------------------------
     def _toggle_questions(self, on: bool) -> None:
         self.cfg["questions_open"] = on
         config.save(self.cfg)
@@ -1700,7 +1700,7 @@ class InputPanel(QWidget):
             text += "  ·  " + t("q_new", n=self._new_q)
         self.q_toggle.setText(text)
 
-    # -- automatikus javítás: kék kiemelés + buborék -------------------------
+    # -- automatic fixes: blue highlight + bubble ---------------------------
     def _fix_done(self, edits, err: str, level: int) -> None:
         if err:
             self._set_status(t("fix_error", err=err))
@@ -1712,15 +1712,15 @@ class InputPanel(QWidget):
         for e in edits:
             if [e["find"], e["replace"]] in rejected:
                 continue
-            if not self.learner.allow_edit(e["category"]):   # tanult: ezt többnyire elveted
+            if not self.learner.allow_edit(e["category"]):   # learned: you mostly reject this
                 hidden += 1
                 continue
             if e["op"] == "append":
                 if e["replace"] not in text:
                     appends.append(dict(e))
                 continue
-            # a szöveg az elemzés óta változhatott: a mostani szövegben keressük meg,
-            # és egy dokumentumhoz kötött kurzorral jelöljük; a Qt ezt követi a további gépeléskor
+            # the text may have changed since the analysis: look it up in the current text,
+            # and mark it with a cursor bound to the document; Qt follows it during further typing
             idx = text.find(e["find"])
             if idx < 0:
                 continue
@@ -1729,7 +1729,7 @@ class InputPanel(QWidget):
             cur.setPosition(idx + len(e["find"]), QTextCursor.KeepAnchor)
             spans.append({**e, "cur": cur})
         spans.sort(key=lambda e: e["cur"].selectionStart())
-        self._edits = spans + appends          # szövegbeli sorrend, a hozzáfűzések a végén
+        self._edits = spans + appends          # order in the text, appends at the end
         self._edits_level, self._active = level, 0
         if self._session is not None:
             self._session.setdefault("fix_runs", []).append(
@@ -1738,13 +1738,13 @@ class InputPanel(QWidget):
         self._render_fixes()
 
     def _edit_valid(self, e: dict) -> bool:
-        """Még alkalmazható-e: a kiemelt rész szövege változatlan (nem gépelt bele),
-        illetve a hozzáfűzendő mondat még nincs a szövegben."""
+        """Still applicable: the highlighted part's text is unchanged (not typed into),
+        or the sentence to append is not in the text yet."""
         text = self.edit.toPlainText()
         if e["op"] == "append":
             return e["replace"] not in text
-        # A kurzor a közvetlenül utána gépelt szöveggel együtt nő: a kezdőponttól nézzük,
-        # és ha a kiemelt rész ép, visszaszűkítjük az eredeti hosszra.
+        # The cursor grows with text typed right after it: look from the start,
+        # and if the highlighted part is intact, narrow it back to the original length.
         cur, n = e["cur"], len(e["find"])
         start = cur.selectionStart()
         if text[start:start + n] != e["find"]:
@@ -1755,7 +1755,7 @@ class InputPanel(QWidget):
         return True
 
     def _render_fixes(self) -> None:
-        """Kiemelés a szövegben (aktív: erősebb kék, a többi halvány) + buborék az aktív alatt."""
+        """Highlight in the text (active: stronger blue, the others faint) + a bubble under the active one."""
         self._active = min(getattr(self, "_active", 0), max(len(self._edits) - 1, 0))
         sels = []
         for i, e in enumerate(self._edits):
@@ -1770,14 +1770,14 @@ class InputPanel(QWidget):
         self.edit.setExtraSelections(sels)
         self._place_tip()
         self._refresh_guide()
-        if hasattr(self, "rec_line"):        # a kék javaslat elsőbbséget kap a Tabnál
+        if hasattr(self, "rec_line"):        # the blue suggestion takes priority for Tab
             self._update_rec_active()
 
     def _place_tip(self) -> None:
-        """A buborék az aktív kiemelés alá (ha nem fér, fölé); hozzáfűzésnél a szöveg végére."""
+        """The bubble under the active highlight (above it if it does not fit); for appends at the text's end."""
         if self._guided or not self._edits or not self.page_help.isVisible() or \
                 not self.cfg.get("suggest_bubble", True):
-            self.tip.hide()       # kikapcsolt buboréknál: kiemelés + súgó (egér fölé) marad
+            self.tip.hide()       # with the bubble off: highlight + tooltip (on hover) stay
             return
         e = self._edits[self._active]
         self.tip.show_edit(e, self._active + 1, len(self._edits), _category(e["category"]))
@@ -1793,7 +1793,7 @@ class InputPanel(QWidget):
         self.tip.adjustSize()
         x = max(8, min(below.x() - 8, self.card.width() - self.tip.width() - 8))
         y = below.y() + 4
-        # a gombsort ne takarja: ha a szövegmező alatt nem fér el, a kiemelés fölé kerül
+        # do not cover the button row: if it does not fit under the text box, it goes above the highlight
         edit_bottom = self.edit.mapTo(self.card, self.edit.rect().bottomLeft()).y()
         if y + self.tip.height() > edit_bottom + 2:
             y = above.y() - self.tip.height() - 4
@@ -1801,7 +1801,7 @@ class InputPanel(QWidget):
         self.tip.show()
         self.tip.raise_()
 
-    # -- irányított kártya: egyszerre egy lépés --------------------------------
+    # -- guided card: one step at a time --------------------------------
     def _current_question(self) -> dict | None:
         return next((q for q in self._qs if not _is_answered(q)), None)
 
@@ -1825,7 +1825,7 @@ class InputPanel(QWidget):
         note = t("hint") if step == guide.IDLE and self.edit.toPlainText().strip() else ""
         fill = g["pill_bg"]
         if self._tab == 1 or not self.pv_row.isHidden():
-            self.guide.clear()     # mentett promptok és átírás-előnézet: ott más a teendő
+            self.guide.clear()     # saved prompts and rewrite preview: something else to do there
             step, note = "", ""
         elif step == guide.GHOST:
             self.guide.show_pill(t("g_finish"), "2× Tab", True, t("g_word_note"))
@@ -1856,7 +1856,7 @@ class InputPanel(QWidget):
         light = fill == g["speech_light"]
         self.speech.set_fill(fill, 10 if light else 3)
         self.guide.set_note_on_fill(g["speech"] and not light)
-        # a kérdés és a válaszgombok a teljes szélességet kapják, a rövid gomb csak annyit, amennyi kell
+        # the question and the answer buttons get the full width, the short button only what it needs
         row = self.speech_row.layout()
         row.setStretch(0, 1 if q else 0)
         row.setStretch(1, 0 if q else 1)
@@ -1866,8 +1866,8 @@ class InputPanel(QWidget):
             self._relayout()
 
     def _guided_key(self, key: int, mods) -> bool:
-        """Tab: az aktuális lépés elfogadása (ghostnál a következő szó, két gyors Tab az egész),
-        Shift+Tab: elvetése, Alt+1…9: válasz a kérdésre."""
+        """Tab: accept the current step (for a ghost the next word, two quick Tabs the whole of it),
+        Shift+Tab: reject it, Alt+1…9: answer the question."""
         if key == Qt.Key_Tab and not mods:
             if not self.edit.toPlainText().strip():
                 return False
@@ -1875,11 +1875,11 @@ class InputPanel(QWidget):
             double = now - self._last_tab < DOUBLE_TAB_S
             self._last_tab = 0.0
             if self._current_step() == guide.GHOST:
-                self._last_tab = 0.0 if double else now     # egy Tab: a következő szó, kettő: az egész
+                self._last_tab = 0.0 if double else now     # one Tab: the next word, two: the whole
                 self._accept_ghost(whole=double)
                 self.cheer.emit()
-            elif not double:                   # a dupla Tab másodikja ne fogadja el a következő lépést
-                self._guide_accept(send=False)     # a küldés csak Ctrl+Enter vagy kattintás
+            elif not double:                   # the second of a double Tab must not accept the next step
+                self._guide_accept(send=False)     # sending only with Ctrl+Enter or a click
             return True
         if key == Qt.Key_Backtab:
             self._guide_reject()
@@ -1906,13 +1906,13 @@ class InputPanel(QWidget):
         step = self._current_step()
         if step == guide.GHOST:
             self.ctimer.stop()
-            self._cseq += 1                    # a futó AI-folytatás se hozza vissza
+            self._cseq += 1                    # the running AI continuation must not bring it back either
             self._set_ghost("", self.edit.toPlainText())
         elif step == guide.FIX:
             self._reject_active()
         elif step == guide.QUESTION:
             q = self._current_question()
-            q["mindegy"] = True                # a napló így tudja meg, hogy felesleges volt
+            q["mindegy"] = True                # this way the log learns it was not needed
             self._draft = []
         self._render_guide()
         self.edit.setFocus()
@@ -1946,8 +1946,8 @@ class InputPanel(QWidget):
         self.edit.setFocus()
 
     def _commit_answer(self, q: dict) -> None:
-        """A válasz rögtön megvan, a kártya továbblép; a mondat a háttérben készül, és a prompt
-        végére kerül. Az új szöveg újra elemzést indít, ettől változik a pontszám."""
+        """The answer is there right away and the card moves on; the sentence is made in the
+        background and goes to the end of the prompt. The new text starts a re-analysis, which changes the score."""
         self._draft = []
         job = {"question": q["question"], "answer": _answer_of(q)}
         self._answer_jobs.append(job)
@@ -1960,7 +1960,7 @@ class InputPanel(QWidget):
 
     def _answer_done(self, w: Worker, job: dict, res, err: str) -> None:
         self._workers.discard(w)
-        if job not in self._answer_jobs:       # közben elküldte vagy kitörölte a promptot
+        if job not in self._answer_jobs:       # meanwhile the prompt was sent or deleted
             return
         self._answer_jobs.remove(job)
         self._append_sentence(res if not err and res else
@@ -1977,7 +1977,7 @@ class InputPanel(QWidget):
         cur = QTextCursor(self.edit.document())
         cur.movePosition(QTextCursor.End)
         cur.insertText(("" if not text or text[-1].isspace() else " ") + sentence)
-        self._deep_requested = True    # az új tény újraelemzést kér, rövid mondatnál is
+        self._deep_requested = True    # the new fact asks for a re-analysis, even for a short sentence
         self._render_guide()
 
     def _toggle_score(self) -> None:
@@ -1990,7 +1990,7 @@ class InputPanel(QWidget):
         self._relayout()
 
     def _build_more_menu(self) -> QMenu:
-        """A gombsor helyett: minden ritkábban kell, mint a következő lépés."""
+        """Instead of the button row: everything that is needed less often than the next step."""
         menu = QMenu(self)
         rewrite = menu.addAction(t("rewrite"), self._start_rewrite)
         rewrite.setEnabled(self.rewrite_btn.isEnabled() and bool(self.edit.toPlainText().strip()))
@@ -2022,30 +2022,30 @@ class InputPanel(QWidget):
         if self._tab == 0:
             self.edit.setFocus()
 
-    # -- prediktív szöveg (ghost) -------------------------------------------
+    # -- predictive text (ghost) --------------------------------------------
     def _ghost_visible(self) -> bool:
         cur = self.edit.textCursor()
         return bool(self.edit.ghost()) and cur.atEnd() and not cur.hasSelection()
 
     def _is_known(self, word: str) -> bool:
-        """Kész szó-e a szókincs szerint (pl. "szkript"): ilyenkor a követett ghost elengedhető."""
+        """Whether it is a finished word per the vocabulary (e.g. "szkript"): then the followed ghost can be dropped."""
         return self.vocab.count(word) > 0
 
     def _set_ghost(self, ghost: str, base: str, source: str = "local") -> None:
-        """source: "local" (személyes n-gram) vagy "ai" – a naplóban ez alapján mérhető,
-        melyik réteg spórol több gépelést."""
+        """source: "local" (personal n-gram) or "ai" – the log uses it to measure which layer
+        saves more typing."""
         self._ghost_base = base
         if ghost:
             self._ghost_source = source
         self.edit.set_ghost(ghost)
 
     def _complete_on_text(self) -> None:
-        """Minden szövegváltozáskor: ha a gépelés a ghostot követi, az fogy; különben azonnal
-        helyi szókiegészítés, és rövid szünet után AI-folytatás."""
+        """On every text change: if typing follows the ghost, the ghost shrinks; otherwise an
+        immediate local word completion, and after a short pause an AI continuation."""
         mode = self.cfg.get("complete_mode", "ai")
         text = self.edit.toPlainText()
         self.ctimer.stop()
-        self._cseq += 1                        # a futó AI-kérés eredménye elavult
+        self._cseq += 1                        # the result of the running AI request is stale
         if mode == "off" or self._suppress or not text.strip() or not self.edit.textCursor().atEnd():
             self._set_ghost("", text)
             return
@@ -2054,18 +2054,18 @@ class InputPanel(QWidget):
                      and text.startswith(self._ghost_base) and full.startswith(text))
         word = completer.current_word(text)
         rest = full[len(text):] if following else ""
-        # a követett ghost elengedhető, ha a szó már kész, és a ghost ugyanazt a szót
-        # nyújtaná tovább (pl. "szkript" + "ek"); a következő szóval folytatódó ghost marad
+        # the followed ghost can be dropped if the word is already finished and the ghost would extend
+        # the same word (e.g. "szkript" + "ek"); a ghost continuing with the next word stays
         word_done = bool(word and rest[:1].isalpha() and self._is_known(word)
                          and not self.vocab.complete(word))
         if following and not word_done:
             self._set_ghost(rest, text, self._ghost_source)
         else:
-            # személyes n-gram: a szó befejezése a környezet alapján + biztos kifejezés-folytatás
+            # personal n-gram: finishing the word from the context + a certain phrase continuation
             self._set_ghost(self.vocab.predict(text), text, "local")
-        # AI csak akkor, ha nincs már követett, hosszabb ghost (költség) és van elég szöveg
-        # mondatzáró írásjel (? ! .) után nem kérünk AI-t: ott a modell hajlamos a kérdésre
-        # válaszolni a folytatás helyett (2026-10-13: "…adatokkal? ⟨Igen, de ellenőrizd…⟩")
+        # AI only if there is no longer followed ghost (cost) and there is enough text
+        # no AI after sentence-ending punctuation (? ! .): there the model tends to answer the question
+        # instead of continuing it (2026-10-13: "…adatokkal? ⟨Igen, de ellenőrizd…⟩")
         ended = text.rstrip().endswith(("?", "!", "."))
         if (mode == "ai" and self.cfg["mode"] == "api" and len(text.strip()) >= COMPLETE_MIN_CHARS
                 and not ended and not (following and len(self.edit.ghost()) > 3)):
@@ -2081,7 +2081,7 @@ class InputPanel(QWidget):
 
     def _completion_done(self, w: Worker, seq: int, res, err: str, text: str) -> None:
         self._workers.discard(w)
-        # csak ha közben nem gépelt tovább, és a kurzor még a végén van; hibát nem jelzünk
+        # only if no further typing happened meanwhile and the cursor is still at the end; no error shown
         if err or not res or seq != self._cseq or self.edit.toPlainText() != text:
             return
         if self.edit.textCursor().atEnd():
@@ -2092,9 +2092,9 @@ class InputPanel(QWidget):
         part = ghost if whole else (re.match(r"\s*\S+", ghost) or re.match(r".*", ghost)).group(0)
         cur = self.edit.textCursor()
         cur.movePosition(QTextCursor.End)
-        cur.insertText(part)                   # textChanged → a maradék ghost marad (követés)
+        cur.insertText(part)                   # textChanged → the remaining ghost stays (following)
         self.edit.setTextCursor(cur)
-        if self._deep_text:                    # az elfogadott jóslás nem indít drága kört
+        if self._deep_text:                    # an accepted prediction does not start an expensive round
             self._deep_text = (self._deep_text + part).strip()
         if self._session is not None:
             self._session.setdefault("completions", []).append(
@@ -2102,7 +2102,7 @@ class InputPanel(QWidget):
                  "t": time.strftime("%H:%M:%S")})
 
     def _edit_tooltip(self, pos: int) -> str:
-        """Súgó a kiemelt javaslathoz (az egér alatti pozícióban), buborék nélküli módhoz."""
+        """Tooltip for a highlighted suggestion (at the hovered position), for the mode without the bubble."""
         for e in self._edits:
             if e["op"] == "replace" and e["cur"].selectionStart() <= pos <= e["cur"].selectionEnd():
                 label = _category(e["category"])
@@ -2110,7 +2110,7 @@ class InputPanel(QWidget):
         return ""
 
     def _cursor_moved(self) -> None:
-        """Kattintás egy másik kiemelt részbe: az lesz az aktív javaslat."""
+        """Click into another highlighted part: it becomes the active suggestion."""
         pos = self.edit.textCursor().position()
         for i, e in enumerate(self._edits):
             if e["op"] == "replace" and e["cur"].selectionStart() <= pos <= e["cur"].selectionEnd():
@@ -2127,13 +2127,13 @@ class InputPanel(QWidget):
         if self._edits:
             self._reject_edit(self._edits[self._active])
 
-    # -- skill-/agent-/parancsajánló ------------------------------------------------------
+    # -- skill / agent / command suggestions ------------------------------------------------
     def _refresh_rec(self) -> None:
-        """A rövid gépelési szünet után: a prompthoz illő telepített elem (helyben, ms alatt)."""
+        """After the short typing pause: an installed item that fits the prompt (local, under a ms)."""
         text = self.edit.toPlainText().strip()
         rec = None
-        # elfogadás után ennél a promptnál nincs több ajánlás (a claude.ai-on a kérő mondat
-        # szavai különben újabb, láncolt ajánlást váltanának ki)
+        # after an acceptance there are no more suggestions for this prompt (on claude.ai the request
+        # sentence's words would otherwise trigger another, chained suggestion)
         if self.cfg.get("recommend_tools", True) and text and not self._rec_done:
             surface = recommender.surface_of(self._target)
             if surface:
@@ -2141,7 +2141,7 @@ class InputPanel(QWidget):
                     cands = recommender.candidates(tools_catalog.cached(),
                                                    vault.load_tool_notes(self.cfg["vault_path"]))
                     rec = recommender.recommend(text, cands, surface, self._rec_skip)
-                except Exception:        # noqa: BLE001 – kiegészítő funkció: a pontozást nem állíthatja le
+                except Exception:        # noqa: BLE001 – a supplementary feature must not stop scoring
                     rec = None
         self._rec = rec
         self._render_rec()
@@ -2154,7 +2154,7 @@ class InputPanel(QWidget):
         self._update_rec_active()
 
     def _update_rec_active(self) -> None:
-        """Kiemelve, amíg van ajánlás (a Ctrl+Space mindig azt fogadja el)."""
+        """Highlighted while there is a suggestion (Ctrl+Space always accepts it)."""
         active = bool(self._rec)
         if self.rec_line.property("active") is not active:
             self.rec_line.setProperty("active", active)
@@ -2162,7 +2162,7 @@ class InputPanel(QWidget):
             self.rec_line.style().polish(self.rec_line)
 
     def _accept_rec(self) -> None:
-        """Beillesztés a prompt elejére (Ctrl+Z visszavonja); nem számít érdemi változásnak."""
+        """Insert at the start of the prompt (Ctrl+Z undoes it); not a substantive change."""
         rec, self._rec = self._rec, None
         if rec is None:
             return
@@ -2172,7 +2172,7 @@ class InputPanel(QWidget):
         cur = QTextCursor(self.edit.document())
         cur.movePosition(QTextCursor.Start)
         cur.insertText(prefix)
-        if self._deep_text:       # a saját változtatásunk nem indít drága kört
+        if self._deep_text:       # our own change does not start an expensive round
             self._deep_text = prefix + self._deep_text
         self._render_rec()
 
@@ -2183,8 +2183,8 @@ class InputPanel(QWidget):
         self._render_rec()
 
     def _accept_edit(self, e: dict) -> None:
-        """A tárolt kurzorral cserél, így a Ctrl+Z visszavonja, és pontosan a kiemelt
-        példány cserélődik akkor is, ha ugyanaz a szöveg többször szerepel."""
+        """Replaces with the stored cursor, so Ctrl+Z undoes it, and exactly the highlighted
+        instance is replaced even if the same text occurs several times."""
         if e in self._edits:
             self._edits.remove(e)
         if not self._edit_valid(e):
@@ -2196,7 +2196,7 @@ class InputPanel(QWidget):
             cur = QTextCursor(self.edit.document())
             cur.movePosition(QTextCursor.End)
             cur.insertText(("\n" if self.edit.toPlainText().strip() else "") + e["replace"])
-        if self._deep_text:       # a saját változtatásunk nem számít érdemi változásnak
+        if self._deep_text:       # our own change is not a substantive change
             self._deep_text = (analyzer.apply_edit(self._deep_text, e) or self._deep_text).strip()
         self._log(journal.add_edit, self._ensure_session(), self._edits_level, e, "elfogadva")
         self._render_fixes()
@@ -2212,7 +2212,7 @@ class InputPanel(QWidget):
         self._render_fixes()
         self.edit.setFocus()
 
-    # -- módok és javítási szint ---------------------------------------------
+    # -- modes and fix level --------------------------------------------
     def _mode(self) -> modes.Mode:
         mid = self.cfg.get("prompt_mode", modes.GENERAL)
         return next((m for m in self._modes if m.id == mid), self._modes[0])
@@ -2237,8 +2237,8 @@ class InputPanel(QWidget):
             self._fill_modes()
 
     def _select_mode(self, mode_id: str, auto: bool = False) -> None:
-        """auto=True: a program választott (projektkártya, felület), nem a felhasználó;
-        ilyenkor nem jegyezzük meg a felület módjaként."""
+        """auto=True: the program chose it (project card, surface), not the user;
+        then it is not remembered as the surface's mode."""
         idx = self.mode_combo.findData(mode_id)
         if idx >= 0 and idx != self.mode_combo.currentIndex():
             self._auto_mode = auto
@@ -2251,7 +2251,7 @@ class InputPanel(QWidget):
         self.cfg["prompt_mode"] = self.mode_combo.currentData()
         if not self._auto_mode:
             self._mode_src = "user"
-            if self._target:            # felület-profil: a kézi választás erre a felületre megmarad
+            if self._target:            # surface profile: the manual choice is kept for this surface
                 self._remember_target_mode(self._target)
         config.save(self.cfg)
         self._rerun_soon()
@@ -2266,15 +2266,15 @@ class InputPanel(QWidget):
 
     def _rerun_soon(self) -> None:
         if len(self.edit.toPlainText().strip()) >= self.cfg["min_chars"]:
-            self._seq += 1          # a régi beállítással futó hívások eredménye elavult
+            self._seq += 1          # the results of calls running with the old setting are stale
             self._deep_seq += 1
             self.timer.start(200)
-            self._deep_requested = True      # egy időzítő: több gyors váltás is egyetlen kört indít
+            self._deep_requested = True      # one timer: several quick changes start a single round
             self.deep_timer.start(200)
 
     @property
     def _answers(self) -> dict[str, str]:
-        """Kérdés → válasz (a naplónak és az átírásnak); a kontextusból kitöltöttekkel együtt."""
+        """Question → answer (for the log and the rewrite), together with those filled from the context."""
         out = {}
         for q in self._qs:
             if q["mindegy"]:
@@ -2287,7 +2287,7 @@ class InputPanel(QWidget):
         return out
 
     def _show_questions(self) -> None:
-        if self._guided:              # egyesével, a lépés-sávban jönnek (_render_guide)
+        if self._guided:              # one by one, in the step bar (_render_guide)
             self.questions.hide()
             self.q_toggle.hide()
             self._refresh_guide()
@@ -2295,7 +2295,7 @@ class InputPanel(QWidget):
         while self.q_lay.count():
             item = self.q_lay.takeAt(0)
             if item.widget():
-                item.widget().hide()          # a deleteLater csak a következő körben töröl
+                item.widget().hide()          # deleteLater deletes only in the next round
                 item.widget().deleteLater()
         if self._filled:
             box = QWidget()
@@ -2315,7 +2315,7 @@ class InputPanel(QWidget):
             self.q_lay.addWidget(box)
         for q in self._qs:
             self.q_lay.addWidget(self._question_widget(q))
-        # csak lenyitva látszanak; csukva a sor mutatja a darabszámot
+        # visible only when expanded; collapsed, the row shows the count
         self.questions.setVisible(bool(self._qs or self._filled) and self.q_toggle.isChecked())
         self._update_q_toggle()
         self._relayout()
@@ -2365,7 +2365,7 @@ class InputPanel(QWidget):
             skip.blockSignals(True)
             skip.setChecked(q["mindegy"])
             skip.blockSignals(False)
-            self._update_q_toggle()        # a sor a megválaszoltak számát is mutatja
+            self._update_q_toggle()        # the row also shows the number answered
 
         def pick(opt: str, checked: bool) -> None:
             q["mindegy"] = False
@@ -2407,7 +2407,7 @@ class InputPanel(QWidget):
         refresh()
         return box
 
-    # -- újraírás -------------------------------------------------------
+    # -- rewrite --------------------------------------------------------
     def _start_rewrite(self) -> None:
         text = self.edit.toPlainText().strip()
         if not text:
@@ -2416,11 +2416,11 @@ class InputPanel(QWidget):
         self._log(journal.add_answers, self._ensure_session(), answers)
         answers = {q: a for q, a in answers.items() if a != MINDEGY}
         self.timer.stop()
-        self.deep_timer.stop()        # az átírás alatt nem jönnek új kérdések és javaslatok
+        self.deep_timer.stop()        # no new questions and suggestions during the rewrite
         self.rewrite_btn.setEnabled(False)
         self._set_status(t("rewriting"))
         project, mode, prefs = self._project, self._mode_text(), self.learner.preference_text()
-        language = lang.detect(text)           # az átírás a felhasználó eredeti nyelvén készül
+        language = lang.detect(text)           # the rewrite is in the user's original language
         self._run(lambda: analyzer.rewrite_and_score(
             text, answers, vault.load_bank(cfg["vault_path"]), cfg,
             _with_prefs(vault.load_context(cfg["vault_path"], project), prefs), mode, language),
@@ -2428,8 +2428,8 @@ class InputPanel(QWidget):
 
     # -- projekt-kontextus -------------------------------------------------
     def set_project(self, project: str) -> None:
-        """Az aktív Claude projekt (a tracker olvassa a fejlécből). A gomb mutatja,
-        van-e már kártyája a vaultban."""
+        """The active Claude project (the tracker reads it from the title bar). The button shows
+        whether it already has a card in the vault."""
         if project == self._project and self.proj_btn.isHidden() != bool(project):
             return
         self._project = project
@@ -2440,13 +2440,13 @@ class InputPanel(QWidget):
                 has_card = False
             self.proj_btn.setText(f"📁 {project}" + ("" if has_card else " +"))
             self.proj_btn.setToolTip(t("proj_open_tip") if has_card else t("proj_new_tip"))
-            # a projektkártya `pb_mod:` mezője a projekt alapértelmezett módja
+            # the project card's `pb_mod:` field is the project's default mode
             if (pm := modes.project_mode(self.cfg["vault_path"], project)) and \
                     pm != self.cfg.get("prompt_mode") and self.mode_combo.findData(pm) >= 0:
                 self._select_mode(pm, auto=True)
                 self._mode_src = "project"
                 self._set_status(t("mode_by_project", mode=self._mode_title()))
-        # a Mentett fülön a szülő (help_actions) rejti el, itt csak a saját állapota számít
+        # on the Saved tab the parent (help_actions) hides it; here only its own state matters
         self.proj_btn.setText(self.proj_btn.text()[:22] + ("…" if len(self.proj_btn.text()) > 22 else ""))
         self.proj_btn.setVisible(bool(project))
         self._relayout()
@@ -2472,8 +2472,8 @@ class InputPanel(QWidget):
             "text": res["text"], "answers": dict(self._answers),
             "score_after": res["after"]["score"] if res["after"] else None,
             "scores_after": res["after"]["scores"] if res["after"] else None,
-            "truncated": bool(res.get("truncated")),   # a válasz a hosszkorláton állt meg
-            "accepted": None}    # None = nem döntött (továbbírt / elküldte így)
+            "truncated": bool(res.get("truncated")),   # the answer stopped at the length limit
+            "accepted": None}    # None = undecided (typed on / sent it as is)
         s = self._ensure_session()
         s["rewrites"].append(rewrite)
         self._vault_log_rewrite(s, self.edit.toPlainText().strip(), rewrite)
@@ -2509,7 +2509,7 @@ class InputPanel(QWidget):
         self.edit.setPlainText(self._improved)
         self._suppress = False
         self._hide_preview()
-        self._scores = after             # a bekerült szöveg pontszáma az új alap
+        self._scores = after             # the score of the inserted text is the new baseline
         self._reset_suggestions(keep_scores=True)
         self._render_scores(self._scores)
         self._set_status(t("improved_in"))
@@ -2520,7 +2520,7 @@ class InputPanel(QWidget):
             self.preview.hide()
             self.pv_row.hide()
             self._after = None
-            self._render_scores(self._scores)   # vissza az előtte-állapotra (relayoutol)
+            self._render_scores(self._scores)   # back to the before state (relayouts)
             self._render_guide()
 
     # -- mentett promptok -----------------------------------------------
@@ -2540,8 +2540,8 @@ class InputPanel(QWidget):
         self.saved_prompt.emit(path)
 
     def _reload_saved(self) -> None:
-        """A kézzel mentett promptok (vault) és a korábbi promptok (helyi napló: elküldött,
-        beillesztett, átírt…) egy listában; a kézi mentés nem feltétel."""
+        """The manually saved prompts (vault) and the earlier prompts (local log: sent, pasted,
+        rewritten…) in one list; manual saving is not required."""
         try:
             manual = saved.list_all(self.cfg["vault_path"])
         except OSError as exc:
@@ -2555,11 +2555,11 @@ class InputPanel(QWidget):
         self.saved_list.clear()
         items, hidden = self._saved_items, 0
         if not needle:
-            # ajánlás: csak az aktuális prompthoz kapcsolódók, relevancia szerint; üres vagy
-            # nagyon rövid promptnál (None) mind; a kereső továbbra is mindegyik közt keres
+            # suggestions: only those related to the current prompt, by relevance; for an empty or
+            # very short prompt (None) all; the search still searches all of them
             ranked = relevance.rank(self.edit.toPlainText(), [f"{s.title}\n{s.body}" for s in items])
             if ranked is not None:
-                ranked = ranked[:SUGGEST_MAX]          # csak a leghasznosabbak (azonos pontnál az újabb)
+                ranked = ranked[:SUGGEST_MAX]          # only the most useful ones (at equal scores the newer one)
                 hidden = len(items) - len(ranked)
                 items = [items[i] for i, _score in ranked]
         for s in items:
@@ -2572,7 +2572,7 @@ class InputPanel(QWidget):
             self.saved_list.addItem(item)
         if hidden:
             info = QListWidgetItem(t("saved_hidden", n=hidden) if items else t("saved_none_related"))
-            info.setFlags(Qt.NoItemFlags)     # tájékoztató sor: nem választható, nem tölt be
+            info.setFlags(Qt.NoItemFlags)     # information line: not selectable, does not load
             self.saved_list.addItem(info)
         if self.saved_list.count() == 0:
             self.saved_list.addItem(QListWidgetItem(
@@ -2583,7 +2583,7 @@ class InputPanel(QWidget):
         if not body:
             return
         self._show_tab(0)
-        self.edit.setPlainText(body)    # elemzést is indít
+        self.edit.setPlainText(body)    # also starts an analysis
         self.edit.setFocus()
 
     def _paste_saved(self, item: QListWidgetItem) -> None:
@@ -2594,18 +2594,18 @@ class InputPanel(QWidget):
     def _open_settings(self) -> None:
         self._settings = SettingsDialog(self.cfg, self.apply_theme, self.apply_dark)
         self._settings.exec()
-        if not self.cfg.get("fix_spelling", True):     # a már kiemelt helyesírási javaslatok is el
+        if not self.cfg.get("fix_spelling", True):     # the spelling suggestions already highlighted go too
             self._edits = [e for e in self._edits if e["category"] != "helyesiras"]
             self._render_fixes()
         if theme.current_id() != theme.resolve(self.cfg.get("panel_theme")) or \
                 theme.is_dark() != bool(self.cfg.get("dark_mode", False)):
             theme.set_dark(self.cfg.get("dark_mode", False))
-            self.apply_theme(self.cfg.get("panel_theme"))   # bezárta mentés nélkül: vissza az előzőre
+            self.apply_theme(self.cfg.get("panel_theme"))   # closed without saving: back to the previous one
         if self.cfg.get("ui_lang", "en") != i18n.current():
             i18n.set_language(self.cfg["ui_lang"])
             self.retranslate()
             self.language_changed.emit()
-        self._place_tip()                  # a buborék be/ki kapcsolása azonnal érvényes
+        self._place_tip()                  # turning the bubble on/off takes effect immediately
         self.activateWindow()
 
 
@@ -2619,7 +2619,7 @@ class Controller:
         self.panel_wanted = False
         self.state = State()
         self.watcher = WindowWatcher(self.apply, self._move_end)
-        # átméretezés közben a becsült pozíció után rövid csend múlva újramérünk
+        # while resizing, re-measure after a short quiet period following the estimated position
         self.settle = QTimer(singleShot=True)
         self.settle.timeout.connect(tracker.remeasure)
         tracker.changed.connect(self.on_state)
@@ -2682,18 +2682,18 @@ class Controller:
             self.settle.start(RESIZE_SETTLE_MS)
         inp = project_input(st, win)
         if not st.visible or inp is None:
-            # Claude háttérben / tálcán: elrejtünk mindent, a beírt szöveg megmarad
+            # Claude in the background / tray: hide everything, the typed text is kept
             self._hide_all()
             return
         left, top, right, bottom = inp
         lx, ly = to_logical(left, top)
         rx, by = to_logical(right, bottom)
-        # gömb: a doboz jobb oldalán, függőlegesen középen (a gömb fénye ~8 px)
+        # orb: right of the box, vertically centred (the orb's glow is ~8 px)
         self.bubble.move(int(rx) + GAP - 8, int((ly + by) / 2 - ORB / 2))
         if not self.bubble.isVisible():
             fade_in(self.bubble)
         if self.cfg.get("edge_glow", True):
-            # a látható keret köré (a GetWindowRect a láthatatlan szegélyt is tartalmazza)
+            # around the visible frame (GetWindowRect includes the invisible border too)
             fr = frame_rect(st.hwnd) or win
             wl, wt = to_logical(fr[0], fr[1])
             wr, wb = to_logical(fr[2], fr[3])
@@ -2706,7 +2706,7 @@ class Controller:
         else:
             self.glow.hide()
         if self.panel_wanted:
-            # a kártya bal/jobb/alsó éle = a Claude doboz élei; tartalom esetén felfelé nő
+            # the card's left/right/bottom edges = the edges of Claude's box; with content it grows upwards
             self.panel.cover(int(rx - lx), int(by - ly))
             self.panel.move(int(lx) - PANEL_PAD, int(by) + PANEL_PAD - self.panel.height())
             if not self.panel.isVisible():
@@ -2716,7 +2716,7 @@ class Controller:
 
 
 def make_tray(app: QApplication, controller: Controller) -> QSystemTrayIcon:
-    """Tálcaikon: így mindig van mód a beállításokra és a kilépésre."""
+    """Tray icon: so there is always a way to the settings and to quit."""
     pix = QPixmap(64, 64)
     pix.fill(Qt.transparent)
     p = QPainter(pix)
@@ -2750,13 +2750,13 @@ def make_tray(app: QApplication, controller: Controller) -> QSystemTrayIcon:
     controller.panel.theme_changed.connect(restyle)
     restyle()
     tray.setContextMenu(menu)
-    tray._menu = menu   # a menü élettartamát a tray-hez kötjük
+    tray._menu = menu   # the menu's lifetime is tied to the tray
     tray.show()
     return tray
 
 
 def start_tool_keywords(cfg: dict) -> None:
-    """C) automatikus kulcsszavak a jegyzetből hiányzó skillekhez: háttérszálon, ha be van kapcsolva."""
+    """C) automatic keywords for skills missing from the note: on a background thread, if enabled."""
     if cfg.get("recommend_auto_keywords") and cfg.get("mode") == "api":
         threading.Thread(target=analyzer.fill_tool_keywords, args=(dict(cfg),), daemon=True).start()
 
@@ -2769,20 +2769,20 @@ def main() -> int:
         vault.ensure(cfg["vault_path"])
     except OSError as exc:
         print(t("vault_unavailable", err=exc), flush=True)
-    # Csak eszközablakaink vannak (buborék, panel); enélkül a Beállítások ablak
-    # bezárásakor a Qt "utolsó ablak bezárult"-nak venné, és kilépne.
+    # We only have tool windows (bubble, panel); without this, when the Settings window
+    # closes, Qt would treat it as "last window closed" and quit.
     app.setQuitOnLastWindowClosed(False)
-    # egyszerre csak egy példány fusson (pl. dupla kattintás az asztali ikonon)
+    # only one instance at a time (e.g. a double click on the desktop icon)
     config.CFG_DIR.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(config.CFG_DIR / "app.lock"))
-    lock.setStaleLockTime(0)          # összeomlás utáni árva zárat a Qt PID alapján felismeri
+    lock.setStaleLockTime(0)          # Qt recognises an orphaned lock after a crash by the PID
     if not lock.tryLock(100):
         print(t("already_running"), flush=True)
         return 0
-    # az SDK importja és a kliens felépítése ~1-2 mp: előre, háttérben, nem az első elemzéskor
+    # importing the SDK and building the client takes ~1-2 s: in advance, in the background, not at the first analysis
     threading.Thread(target=analyzer.warm_up, daemon=True).start()
 
-    def last_week() -> None:        # az előző hét összefoglalója, ha még nincs meg
+    def last_week() -> None:        # last week's summary, if it does not exist yet
         try:
             weekly.ensure_last_week(cfg["vault_path"])
         except OSError:
@@ -2790,19 +2790,19 @@ def main() -> int:
     threading.Thread(target=last_week, daemon=True).start()
     start_tool_keywords(cfg)
     tracker = ClaudeTracker(os.getpid())
-    controller = Controller(tracker, cfg)  # noqa: F841 – életben kell tartani
-    tray = make_tray(app, controller)      # noqa: F841 – életben kell tartani
+    controller = Controller(tracker, cfg)  # noqa: F841 – must be kept alive
+    tray = make_tray(app, controller)      # noqa: F841 – must be kept alive
     if "--debug" in sys.argv:
         tracker.changed.connect(lambda s: print(s, flush=True))
         tracker.delivered.connect(lambda ok, m: print("deliver:", ok, m, flush=True))
     tracker.start()
-    # kilépéskor a panelben maradt, el nem küldött prompt is mentődik; a Windows
-    # kijelentkezés/leállítás a commitDataRequest jelzéssel érkezik (a kilépés előtt)
+    # on quit the unsent prompt left in the panel is saved too; Windows
+    # sign-out/shutdown arrives with the commitDataRequest signal (before quitting)
     app.aboutToQuit.connect(controller.panel.flush_on_exit)
     app.commitDataRequest.connect(lambda _manager: controller.panel.flush_on_exit())
     app.aboutToQuit.connect(tracker.stop)
-    # Ctrl+C a terminálban: a Qt eseményhurka alatt a Python csak akkor kezeli a jelzést,
-    # ha időnként visszakapja a vezérlést, ezért egy üres időzítő "felébreszti"
+    # Ctrl+C in the terminal: under Qt's event loop Python only handles the signal
+    # when it gets control back now and then, so an empty timer "wakes it up"
     signal.signal(signal.SIGINT, lambda *_: app.quit())
     wake = QTimer()
     wake.timeout.connect(lambda: None)
