@@ -296,8 +296,8 @@ The tests are standalone scripts with no API calls (fake clients, temporary fold
 python tests/test_recommender.py
 ```
 
-The output ends with `MINDEN OK` ("all OK") and exit code 0. On failure the exit code is 1 and the
-failed checks are marked `[HIBA]` ("error"). Run all of them (PowerShell):
+The output ends with `ALL OK` and exit code 0. On failure the exit code is 1 and the
+failed checks are marked `[FAIL]`. Run all of them (PowerShell):
 
 ```powershell
 Get-ChildItem tests\test_*.py | ForEach-Object { python $_.FullName; if ($LASTEXITCODE) { "FAILED: $($_.Name)" } }

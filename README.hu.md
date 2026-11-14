@@ -296,8 +296,8 @@ futtatása:
 python tests/test_recommender.py
 ```
 
-A kimenet végén `MINDEN OK` áll, a kilépési kód 0. Hiba esetén a kód 1, és a hibás ellenőrzések
-`[HIBA]` jelöléssel látszanak. Az összes teszt egyszerre (PowerShell):
+A kimenet végén `ALL OK` áll, a kilépési kód 0. Hiba esetén a kód 1, és a hibás ellenőrzések
+`[FAIL]` jelöléssel látszanak. Az összes teszt egyszerre (PowerShell):
 
 ```powershell
 Get-ChildItem tests\test_*.py | ForEach-Object { python $_.FullName; if ($LASTEXITCODE) { "HIBA: $($_.Name)" } }
