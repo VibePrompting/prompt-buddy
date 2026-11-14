@@ -1,9 +1,9 @@
-"""A panel témái: minden szín és betű egy helyen, stabil azonosítóval (a megjelenített név az i18n-ben)."""
+"""The panel's themes: every colour and font in one place, with stable ids (the displayed name is in i18n)."""
 
 from __future__ import annotations
 
 DEFAULT = "dawn_glass"
-_CLASSIC_SANS = ""       # üres: a rendszerbetű marad
+_CLASSIC_SANS = ""       # empty: the system font stays
 
 
 def _dark_scores() -> dict:
@@ -11,7 +11,7 @@ def _dark_scores() -> dict:
 
 
 def _light_card(**over) -> dict:
-    """A két fehér irányított kártya közös színei (a kártya, a fény és a pontszám témánként más)."""
+    """Shared colours of the two white guided cards (the card, the glow and the score differ per theme)."""
     return {
         "font": '"Figtree", "Segoe UI"', "big_font": ("Figtree", "Segoe UI"),
         "big_px": 32, "big_weight": 600,
@@ -47,7 +47,7 @@ def _light_card(**over) -> dict:
 
 
 def _guided(**over) -> dict:
-    """Az irányított kártya elrendezése és saját színei. margins: (bal, fel, jobb, le)."""
+    """The guided card's layout and own colours. margins: (left, top, right, bottom)."""
     return {
         "margins": (16, 12, 14, 12), "inset_pad": (0, 0, 0, 0), "inset_bg": "transparent",
         "head_below": False, "speech": False, "guide_min": 58, "sun_y": 0, "sun_r": 0,
@@ -66,10 +66,10 @@ def _guided(**over) -> dict:
     }
 
 
-# a régi témák gombsoros elrendezése: nincs irányított kártya
+# the old themes' button-row layout: no guided card
 _TOOLBAR = {"guided": None}
 
-# ami a Hajnali keretben és a Beszélő szellemben világosan és sötéten is ugyanaz
+# what is the same in Dawn frame and Talking ghost, both light and dark
 _FRAME_CARD = dict(
     big_font=("EB Garamond", "Garamond", "Georgia"), big_px=40, big_weight=400,
     card_bg="qlineargradient(x1:0, y1:0, x2:1, y2:0.25, stop:0 #034f46, stop:0.7 #0a6b7e, "
@@ -90,7 +90,7 @@ _SPEECH_GUIDE = dict(
     ready_key_bg="#ffffff", ready_key_text="#1a1a1a", x_text="#dfe5f2",
     x_hover="rgba(255, 255, 255, 40)")
 
-# Sötét mód: a világos kártya színei helyett (az elrendezés és a viselkedés ugyanaz)
+# Dark mode: instead of the light card's colours (layout and behaviour are the same)
 _DARK_CARD = dict(
     card_bg="#171c28", card_border="rgba(255, 255, 255, 34)",
     text="#e9edf5", soft="#a9b2c4", hint="#8d96a9",
@@ -121,18 +121,18 @@ _DARK_GUIDE = dict(
     chip_on="#78aaff", chip_on_text="#0e1420", speech_light="#1f2532")
 
 THEMES: dict[str, dict] = {
-    # Irányított kártya, A: a weblap fehér kártyája, a kék fény a pontszámmal erősödik
+    # Guided card, A: the web page's white card, the blue glow grows with the score
     "clean_card": _light_card(guided=_guided()),
-    # Irányított kártya, B: fehér lap hajnali keretben, nagy pontszámmal és felkelő nappal
+    # Guided card, B: white sheet in a dawn frame, with a big score and a rising sun
     "dawn_frame": _light_card(
         **_FRAME_CARD, score_num="#034f46", bar_fill=("#034f46", "#2c6f9e"),
         guided=_guided(**_FRAME_GUIDE, inset_bg="#ffffff"),
     ),
-    # Irányított kártya, C: a legkisebb kártya, a szellem buborékban mondja a következő lépést
+    # Guided card, C: the smallest card, the ghost tells the next step in a bubble
     "talking_ghost": _light_card(
         glow_min=0, glow_max=200, guided=_guided(**_SPEECH_GUIDE),
     ),
-    # A korábbi kinézet: kék-lila üveg, a pontszám színe az értéket követi
+    # The earlier look: blue-purple glass, the score's colour follows its value
     "classic": {
         **_TOOLBAR,
         "font": _CLASSIC_SANS, "big_font": ("Segoe UI",), "big_px": 30, "big_weight": 600,
@@ -171,7 +171,7 @@ THEMES: dict[str, dict] = {
         "toast_text": "#e9eefc", "toast_btn_bg": "rgba(77,140,255,60)",
         "toast_btn_hover": "rgba(77,140,255,110)", "toast_close": "#9aa7c7",
     },
-    # A: a weblap nyitóképe, a panelben a pontszámmal felkelő fény
+    # A: the web page's opening image, light rising with the score in the panel
     "dawn_glass": {
         **_TOOLBAR,
         "font": '"Figtree", "Segoe UI"', "big_font": ("EB Garamond", "Garamond", "Georgia"),
@@ -210,7 +210,7 @@ THEMES: dict[str, dict] = {
         "toast_text": "#ffffeb", "toast_btn_bg": "rgba(255,255,235,28)",
         "toast_btn_hover": "rgba(255,255,235,60)", "toast_close": "rgba(255,255,235,170)",
     },
-    # B: a weblap világos szakaszai, vajszínű papír
+    # B: the web page's light sections, butter-coloured paper
     "butter_paper": {
         **_TOOLBAR,
         "font": '"Figtree", "Segoe UI"', "big_font": ("EB Garamond", "Garamond", "Georgia"),
@@ -243,7 +243,7 @@ THEMES: dict[str, dict] = {
         "toast_text": "#1a1a1a", "toast_btn_bg": "#f0d7ff",
         "toast_btn_hover": "#e6c0ff", "toast_close": "#5f5f58",
     },
-    # C: a sötétkék panel marad, az akcentus és a mozgás hajnali
+    # C: the dark blue panel stays, the accent and the motion are dawn-like
     "dawn_accent": {
         **_TOOLBAR,
         "font": '"Figtree", "Segoe UI"', "big_font": ("Figtree", "Segoe UI"),
@@ -285,7 +285,7 @@ THEMES: dict[str, dict] = {
     },
 }
 
-# sötét módban ezek lépnek a világos témák helyére; a többi téma eleve sötét, az marad
+# in dark mode these replace the light themes; the other themes are dark already and stay
 DARK: dict[str, dict] = {
     "clean_card": _light_card(**_DARK_CARD, guided=_guided(**_DARK_GUIDE)),
     "dawn_frame": _light_card(**{
@@ -319,7 +319,7 @@ DARK: dict[str, dict] = {
     },
 }
 
-# a beállításokban ebben a sorrendben jelennek meg
+# they appear in this order in the settings
 ORDER = ("clean_card", "dawn_frame", "talking_ghost",
          "dawn_glass", "butter_paper", "dawn_accent", "classic")
 
@@ -328,7 +328,7 @@ _dark = False
 
 
 def resolve(theme_id: object) -> str:
-    """Érvényes téma-azonosító: ismeretlen vagy hibás érték helyett az alapértelmezett."""
+    """A valid theme id: the default instead of an unknown or broken value."""
     return theme_id if isinstance(theme_id, str) and theme_id in THEMES else DEFAULT
 
 
@@ -356,7 +356,7 @@ def current() -> dict:
 
 
 def level_of(score: float | None) -> float:
-    """A pontszámból a fény erőssége (0–1): 30 alatt sötét, 87-től teljes, mint a weblapon."""
+    """Glow strength (0–1) from the score: dark below 30, full from 87, as on the web page."""
     if score is None:
         return 0.0
     return max(0.0, min(1.0, (score - 30) / 57))
@@ -426,7 +426,7 @@ QMenu::separator {{ background: {th['sep']}; height: 1px; margin: 4px 8px; }}
 
 
 def dialog_sheet(th: dict) -> str:
-    """A beállítások ablaka sötét módban (világosban marad a rendszer kinézete)."""
+    """The settings window in dark mode (in light mode the system look stays)."""
     return menu_sheet(th) + f"""
 QDialog {{ background: {th['popup_bg']}; }}
 QLabel {{ color: {th['popup_text']}; }}

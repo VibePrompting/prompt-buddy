@@ -1,4 +1,4 @@
-"""Az irányított kártya elemei: pontszám a fejlécben, lépés-sáv és a szellem buboréka."""
+"""The guided card's parts: score in the header, step bar and the ghost's bubble."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButt
 from flowlayout import FlowLayout
 from i18n import t
 
-SPEECH_TAIL = 6       # a buborék farka ennyivel lóg a törzs bal szélén kívül
+SPEECH_TAIL = 6       # the bubble's tail sticks out this much beyond the body's left edge
 
 
 def _repolish(*widgets: QWidget) -> None:
-    """A QSS tulajdonság-szelektora ([ready="true"]) csak újrapolírozás után érvényesül."""
+    """The QSS property selector ([ready="true"]) only applies after re-polishing."""
     for w in widgets:
         w.style().unpolish(w)
         w.style().polish(w)
@@ -34,7 +34,7 @@ class _Clickable(QFrame):
 
 
 class ScoreChip(_Clickable):
-    """"Pontszám 41" a fejlécben; kattintásra nyílnak a szempontonkénti sávok."""
+    """"Score 41" in the header; a click opens the per-dimension bars."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("score", parent)
@@ -50,7 +50,7 @@ class ScoreChip(_Clickable):
         self.label.setText(t("g_score"))
 
     def set_value(self, value: int) -> None:
-        """value < 0: még nincs pontszám."""
+        """value < 0: no score yet."""
         self.number.setText(str(value) if value >= 0 else "–")
 
     def set_busy(self, busy: bool) -> None:
@@ -60,7 +60,7 @@ class ScoreChip(_Clickable):
 
 
 class Pill(_Clickable):
-    """A lépés fő gombja: mit csinál, és melyik billentyű teszi ugyanezt."""
+    """The step's main button: what it does, and which key does the same."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__("pill", parent)
@@ -76,7 +76,7 @@ class Pill(_Clickable):
     def set_step(self, text: str, key: str, ready: bool = False, tip: str = "",
                  max_text_w: int = 360) -> None:
         self.text.setText(text)
-        # a sortörő címke magától keskenyre venné: amíg kifér, egy sorban maradjon
+        # the wrapping label would narrow itself: keep it on one line while it fits
         self.text.setMinimumWidth(min(self.text.fontMetrics().horizontalAdvance(text) + 4, max_text_w))
         self.key.setText(key)
         self.setToolTip(tip)
@@ -88,17 +88,17 @@ class Pill(_Clickable):
 
 
 class GuideBar(QWidget):
-    """Egyszerre egy lépés. A gombok nem vesznek el fókuszt a szövegtől, így a Tab ott marad."""
+    """One step at a time. The buttons do not take focus from the text, so Tab stays there."""
 
     accepted = Signal()
     rejected = Signal()
     picked = Signal(int)
-    typed = Signal(str)     # saját válasz (Enter)
-    finished = Signal()     # többválasztós kérdés: Kész
+    typed = Signal(str)     # own answer (Enter)
+    finished = Signal()     # multiple-choice question: Done
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.max_text_w = 360     # a panel szélességéhez igazítja (_render_guide)
+        self.max_text_w = 360     # fitted to the panel's width (_render_guide)
         lay = self.lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(5)
@@ -134,7 +134,7 @@ class GuideBar(QWidget):
 
         self.note = QLabel(objectName="hint", wordWrap=True)
         lay.addWidget(self.note)
-        lay.addStretch(1)     # a fenntartott magasságot ne a gomb töltse ki
+        lay.addStretch(1)     # the reserved height must not be filled by the button
         self.clear()
 
     def retranslate(self) -> None:
@@ -153,7 +153,7 @@ class GuideBar(QWidget):
         self._only()
 
     def set_note_on_fill(self, on_fill: bool) -> None:
-        """A buborékban a megjegyzés a sötét gomb színén áll: világos betű és saját behúzás kell."""
+        """In the bubble the note sits on the dark button colour: it needs light text and its own indent."""
         self.note.setContentsMargins(*((10, 0, 8, 3) if on_fill else (0, 0, 0, 0)))
         if self.note.property("onFill") != on_fill:
             self.note.setProperty("onFill", on_fill)
@@ -210,7 +210,7 @@ class GuideBar(QWidget):
 
 
 class SpeechBubble(QFrame):
-    """A szellem buboréka a kártya fölött; a törzs és a farok színe a lépést követi."""
+    """The ghost's bubble above the card; the body's and tail's colour follow the step."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)

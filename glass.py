@@ -1,4 +1,4 @@
-"""Üveg-látvány: izzó perem a Claude ablak körül, gömb-ikon, kártya és értesítés (toast)."""
+"""Glass visuals: glowing edge around the Claude window, orb icon, card and notification (toast)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QGraphicsDropShadowEffect, QHBoxLayout, QLabel, Q
 import theme
 from winutil import reduced_motion
 
-GLOW_PAD = 10      # a perem ennyivel lóg túl az ablakon
+GLOW_PAD = 10      # the edge sticks out of the window by this much
 CARD_RADIUS = 16
 SUN_CORE = (255, 243, 207)
 
@@ -37,7 +37,7 @@ def glow_effect(blur: int, alpha: int) -> QGraphicsDropShadowEffect:
 
 
 class CardFrame(QWidget):
-    """A panel kártyája: a QSS-háttér fölé a téma szerint a pontszámmal felkelő fényt festi."""
+    """The panel's card: on top of the QSS background it paints the light that rises with the score, per theme."""
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -76,7 +76,7 @@ class CardFrame(QWidget):
         center = QRectF(self.rect()).center()
         center.setY(h + h * 0.15)
         radius = max(w, h) * 0.62 * (0.6 + 0.6 * self._level)
-        if th["guided"]:           # irányított kártya: a nap a fejléc mögött kel, nem a szöveg alatt
+        if th["guided"]:           # guided card: the sun rises behind the header, not under the text
             center.setY(th["guided"]["sun_y"])
             radius = th["guided"]["sun_r"] * (0.6 + 0.6 * self._level)
         alpha = (0.12 + 0.78 * self._level) * th["sun_max"]
@@ -99,11 +99,11 @@ def fade_in(w: QWidget, ms: int = 260) -> None:
 
 
 def glow_geometry(frame: QRectF, avail: QRectF) -> tuple[QRectF, bool]:
-    """A perem-ablak helye és iránya (logikai pixel).
+    """Position and direction of the edge window (logical pixels).
 
-    frame: az ablak látható kerete; avail: a képernyő munkaterülete. Ha az ablak kitölti a
-    munkaterületet (maximalizálva), kívül nincs hely: a perem a szél belső oldalára kerül
-    (inside=True), különben a fény a képernyőn kívülre esne és nem látszana."""
+    frame: the window's visible frame; avail: the screen's work area. If the window fills the
+    work area (maximised), there is no room outside: the edge goes to the inner side of the
+    border (inside=True), otherwise the glow would fall off screen and not be visible."""
     tol = 2.0
     inside = (frame.left() <= avail.left() + tol and frame.top() <= avail.top() + tol
               and frame.right() >= avail.right() - tol and frame.bottom() >= avail.bottom() - tol)
@@ -113,7 +113,7 @@ def glow_geometry(frame: QRectF, avail: QRectF) -> tuple[QRectF, bool]:
 
 
 class EdgeGlow(QWidget):
-    """Átkattintható izzó perem az ablak körül; csak a szélét festi, a tartalmat nem takarja."""
+    """Click-through glowing edge around the window; paints only the border, never covers the content."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -122,14 +122,14 @@ class EdgeGlow(QWidget):
         self._level = 0.0
 
     def set_level(self, level: float) -> None:
-        """A pontszámmal erősödő fény; a klasszikus témánál (edge_min = 1) nem változik semmi."""
+        """Glow that grows with the score; nothing changes with the classic theme (edge_min = 1)."""
         if abs(level - self._level) >= 0.015 or (level == 0 and self._level != 0):
             self._level = level
             if theme.current()["edge_min"] < 1:
                 self.update()
 
     def place(self, x: float, y: float, w: float, h: float, avail: QRectF | None = None) -> None:
-        """x, y, w, h: az ablak LÁTHATÓ kerete; avail: a képernyő munkaterülete (ha megvan)."""
+        """x, y, w, h: the window's VISIBLE frame; avail: the screen's work area (if known)."""
         frame = QRectF(x, y, w, h)
         geo, inside = glow_geometry(frame, avail) if avail is not None else \
             (frame.adjusted(-GLOW_PAD, -GLOW_PAD, GLOW_PAD, GLOW_PAD), False)
@@ -142,16 +142,16 @@ class EdgeGlow(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         if self._inside:
-            # maximalizált ablak: a perem a képernyő szélén belül, befelé halványul
+            # maximised window: the edge inside the screen border, fading inwards
             inner = QRectF(self.rect()).adjusted(0.75, 0.75, -0.75, -0.75)
-            ring, radius = -1, 0          # a sávok befelé, szögletes sarok (maximalizálva)
+            ring, radius = -1, 0          # bands inwards, square corner (maximised)
         else:
             inner = QRectF(self.rect()).adjusted(GLOW_PAD, GLOW_PAD, -GLOW_PAD, -GLOW_PAD)
-            ring, radius = 1, 10          # a sávok kifelé, kerekített sarok
+            ring, radius = 1, 10          # bands outwards, rounded corner
         grad = QLinearGradient(inner.topLeft(), inner.bottomRight())
         th = theme.current()
         strength = th["edge_min"] + (1 - th["edge_min"]) * self._level
-        # a széltől távolodva halványuló sávok = puha fény (kifelé, ill. maximalizálva befelé)
+        # bands fading away from the border = soft glow (outwards, or inwards when maximised)
         for i in range(GLOW_PAD, 0, -1):
             a = int((int(70 * (1 - i / GLOW_PAD) ** 2) + 4) * strength)
             c1, c2 = QColor(*th["edge1"]), QColor(*th["edge2"])
@@ -187,7 +187,7 @@ GHOST = (            # 12×12 pixel-art szellem: X = test, E = szem
     "XX.XXX.XXX.X",
     "X...X...X...",
 )
-GHOST_ALT = (        # a hullámzó alj másik fázisa (animáció)
+GHOST_ALT = (        # the other phase of the waving bottom (animation)
     "XXXXXXXXXXXX",
     ".XXX.XXX.XX.",
     "..X...X...X.",
@@ -195,7 +195,7 @@ GHOST_ALT = (        # a hullámzó alj másik fázisa (animáció)
 
 
 def paint_ghost(p: QPainter, rect: QRectF, hover: bool, phase: int, bob: float) -> None:
-    """Pixel-art szellem puha kék fénnyel; `phase` a szoknya-hullám, `bob` a lebegés (px)."""
+    """Pixel-art ghost with a soft blue glow; `phase` is the skirt wave, `bob` the floating (px)."""
     p.setRenderHint(QPainter.Antialiasing)
     th = theme.current()
     halo = QRadialGradient(rect.center(), rect.width() / 2)
@@ -211,7 +211,7 @@ def paint_ghost(p: QPainter, rect: QRectF, hover: bool, phase: int, bob: float) 
     px = rect.width() * 0.58 / 12
     x0 = rect.center().x() - 6 * px
     y0 = rect.center().y() - 6 * px + bob
-    p.setRenderHint(QPainter.Antialiasing, False)   # éles pixelek
+    p.setRenderHint(QPainter.Antialiasing, False)   # crisp pixels
     body = QColor(*(th["body_hover"] if hover else th["body"]))
     eye = QColor(*th["eye"])
     for r, line in enumerate(rows):
@@ -223,7 +223,7 @@ def paint_ghost(p: QPainter, rect: QRectF, hover: bool, phase: int, bob: float) 
 
 
 class GhostMark(QWidget):
-    """A szellem a kártyán belül; javuló pontszámnál és elfogadott javaslatnál ugrik."""
+    """The ghost inside the card; it hops on a better score and on an accepted suggestion."""
 
     def __init__(self, size: int, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -250,7 +250,7 @@ class GhostMark(QWidget):
 
 
 class Toast(QWidget):
-    """Értesítés a képernyő jobb alsó sarkában, opcionális gombbal; magától eltűnik."""
+    """Notification in the bottom right corner of the screen, with an optional button; disappears on its own."""
 
     def __init__(self) -> None:
         super().__init__()

@@ -1,4 +1,4 @@
-"""Win32 segédek: vágólap (szöveg), billentyűkombinációk és a Windows animációs beállítása."""
+"""Win32 helpers: clipboard (text), key combinations and the Windows animation setting."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ SPI_GETCLIENTAREAANIMATION = 0x1042
 
 
 def reduced_motion() -> bool:
-    """A Windowsban ki vannak-e kapcsolva az animációk (Akadálymentesség > Vizuális effektek)."""
+    """Whether animations are turned off in Windows (Accessibility > Visual effects)."""
     enabled = wintypes.BOOL(True)
     if not user32.SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, ctypes.byref(enabled), 0):
         return False
@@ -56,7 +56,7 @@ def _open_clipboard(retries: int = 10) -> bool:
 
 
 def clipboard_get_text() -> str | None:
-    """A vágólap szövege; None, ha nincs rajta szöveg (pl. kép van rajta)."""
+    """The clipboard's text; None if there is no text on it (e.g. an image)."""
     if not _open_clipboard():
         raise RuntimeError(tr("clipboard_busy"))
     try:
@@ -91,7 +91,7 @@ def clipboard_set_text(text: str) -> None:
     try:
         user32.EmptyClipboard()
         if not user32.SetClipboardData(CF_UNICODETEXT, hmem):
-            kernel32.GlobalFree(hmem)  # csak sikertelen átadásnál szabadítjuk fel
+            kernel32.GlobalFree(hmem)  # freed only when the handover fails
             raise RuntimeError("SetClipboardData sikertelen.")
     finally:
         user32.CloseClipboard()

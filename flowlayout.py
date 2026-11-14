@@ -1,4 +1,4 @@
-"""Sortörő elrendezés: a gyerekelemek egymás mellett, és ha nem férnek ki, új sorban."""
+"""Wrapping layout: child items side by side, and on a new row when they do not fit."""
 
 from __future__ import annotations
 

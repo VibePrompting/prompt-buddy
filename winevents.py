@@ -1,8 +1,8 @@
-"""Eseményalapú ablakkövetés (SetWinEventHook): a Claude ablak minden elmozdulásáról
-azonnal értesít, nem kell lekérdezéssel (polling) utolérni.
+"""Event-based window tracking (SetWinEventHook): reports every movement of the Claude window
+immediately, no polling needed to catch up.
 
-A hookot a Qt fő szálán kell regisztrálni: az out-of-context callback annak a
-szálnak az üzenetsorán fut, amelyik regisztrálta, és ezt a Qt eseményhurka pörgeti.
+The hook must be registered on Qt's main thread: the out-of-context callback runs on the
+message queue of the thread that registered it, and Qt's event loop pumps that.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ OBJID_WINDOW = 0
 class WindowWatcher:
     def __init__(self, on_move, on_move_end) -> None:
         self._on_move, self._on_move_end = on_move, on_move_end
-        self._proc = WINEVENTPROC(self._callback)   # referencia kell, különben a GC elviszi
+        self._proc = WINEVENTPROC(self._callback)   # a reference is needed, otherwise the GC collects it
         self._hooks: list[int] = []
         self._pid = 0
         self._hwnd = 0
@@ -63,4 +63,4 @@ class WindowWatcher:
             elif event == EVENT_SYSTEM_MOVESIZEEND:
                 self._on_move_end()
         except Exception:
-            pass  # a callbackből kiszökő kivétel a ctypes-on át nem kezelhető
+            pass  # an exception escaping the callback cannot be handled through ctypes

@@ -1,4 +1,4 @@
-"""A pontszám kijelzője: nagy szám és szempontonkénti sávok, felfelé számoló animációval."""
+"""The score display: a big number and per-dimension bars, with a count-up animation."""
 
 from __future__ import annotations
 
@@ -19,9 +19,9 @@ def value_color(th: dict, v: float) -> str:
 
 
 class ScoreView(QWidget):
-    level_changed = Signal(float)   # a fény erőssége (0–1) a kijelzett pontszámból
-    improved = Signal()             # a pontszám nőtt az előzőhöz képest
-    shown_changed = Signal(int)     # a kijelzett szám animáció közben; -1 = nincs pontszám
+    level_changed = Signal(float)   # glow strength (0–1) from the displayed score
+    improved = Signal()             # the score went up compared with the previous one
+    shown_changed = Signal(int)     # the number shown during the animation; -1 = no score
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -47,7 +47,7 @@ class ScoreView(QWidget):
 
     def show_scores(self, rows: list[tuple[str, int | None, int | None]],
                     before: int | None, after: int | None) -> None:
-        """rows: (név, előtte, utána); az utána None, ha nincs összevetés."""
+        """rows: (name, before, after); after is None if there is no comparison."""
         target = after if after is not None else before
         values = [self._value(r) for r in rows]
         unchanged = target == self._target and values == [round(f) for f in self._fills]
@@ -160,7 +160,7 @@ class ScoreView(QWidget):
 
 
 def _soft(th: dict) -> QColor:
-    """A QSS-es rgba(r, g, b, a) szöveget a QColor nem érti: itt a QPainter színe kell belőle."""
+    """QColor does not understand QSS's rgba(r, g, b, a) text: QPainter needs a colour made from it."""
     text = th["soft"]
     if text.startswith("rgba("):
         r, g, b, a = (int(x) for x in text[5:-1].split(","))
