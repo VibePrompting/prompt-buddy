@@ -1,11 +1,11 @@
-"""Token- és költségnapló hívástípusonként (usage.py) és az angol alapnyelv.
+"""Token and cost log per call type (usage.py) and English as the default language.
 
-Futtatás:
+Run:
     python tests/test_usage.py
 
-Ideiglenes beállítás- és naplómappával fut (a valódiakhoz nem nyúl), API nélkül: az Anthropic
-klienst egy hamis kliens helyettesíti.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Runs with temporary settings and log folders (the real ones are not touched), without API: a
+fake client replaces the Anthropic client.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def clear() -> None:
 
 
 class FakeClient:
-    """A messages.create helyett: rögzített szöveg és usage, a kérést eltárolja."""
+    """Instead of messages.create: fixed text and usage, the request is stored."""
 
     def __init__(self, text: str, inp: int, out: int, cw: int = 0, cr: int = 0) -> None:
         self.text, self.u = text, SimpleNamespace(input_tokens=inp, output_tokens=out,
@@ -68,19 +68,19 @@ class FakeClient:
 
 
 def test_prices() -> None:
-    print("Árak és költségszámítás")
-    check("Haiku 4.5: 1 M be + 1 M ki = 6 $", abs(usage.cost_usd("claude-haiku-4-5", 10**6, 10**6) - 6.0) < 1e-9)
+    print("Prices and cost calculation")
+    check("Haiku 4.5: 1 M in + 1 M out = $6", abs(usage.cost_usd("claude-haiku-4-5", 10**6, 10**6) - 6.0) < 1e-9)
     check("Haiku 5.5 a tizede: 0,60 $", abs(usage.cost_usd("claude-haiku-5-5", 10**6, 10**6) - 0.6) < 1e-9)
-    check("dátumos azonosító is felismerve", usage.price_of("claude-haiku-4-5-20251001") == (1.0, 5.0))
-    check("hasonló nevű, de más modell nem keveredik", usage.price_of("claude-haiku-4-55") is None)
+    check("dated id recognised too", usage.price_of("claude-haiku-4-5-20251001") == (1.0, 5.0))
+    check("a different model with a similar name is not mixed up", usage.price_of("claude-haiku-4-55") is None)
     check("ismeretlen modell: None", usage.cost_usd("jev-latest", 100, 100) is None)
     c = usage.cost_usd("claude-sonnet-5-5", 0, 0, cache_write=10**6, cache_read=10**6)
-    check("gyorsítótár: írás 1,25×, olvasás a Sonnet 5.5-nél 0,05× a bemeneti árból",
+    check("cache: write 1.25x, read 0.05x of the input price for Sonnet 5.5",
           abs(c - (2.5 + 0.1)) < 1e-9, str(c))
 
 
 def test_record_and_summary() -> None:
-    print("Naplózás és összesítés")
+    print("Logging and summary")
     clear()
     u = SimpleNamespace(input_tokens=1000, output_tokens=50, cache_creation_input_tokens=None,
                         cache_read_input_tokens=None)
@@ -88,55 +88,55 @@ def test_record_and_summary() -> None:
     usage.record("score", "claude-haiku-4-5", u, 1100, "end_turn")
     usage.record("rewrite", "claude-sonnet-5-5", SimpleNamespace(input_tokens=2000, output_tokens=800), 5000)
     usage.record("complete", "valami-uj-modell", SimpleNamespace(input_tokens=10, output_tokens=5), 300)
-    usage.record("questions", "claude-haiku-4-5", None, 10)        # usage nélkül: 0 token, nem omlik össze
+    usage.record("questions", "claude-haiku-4-5", None, 10)        # without usage: 0 tokens, does not crash
     rows = usage.read_all()
     check("5 sor", len(rows) == 5, str(len(rows)))
-    check("UTC időbélyeg Z jelöléssel", all(r["t_utc"].endswith("Z") for r in rows), rows[0]["t_utc"])
-    check("nincs promptszöveg a sorokban",
+    check("UTC timestamp with a Z suffix", all(r["t_utc"].endswith("Z") for r in rows), rows[0]["t_utc"])
+    check("no prompt text in the lines",
           all(set(r) == {"t_utc", "kind", "model", "in", "out", "cache_write", "cache_read",
                          "cost_usd", "ms", "stop"} for r in rows))
     s = usage.summary(30)
     sc = s["kinds"]["score"]
-    check("pontozás: 2 hívás, 2000 be, 100 ki", (sc["calls"], sc["in"], sc["out"]) == (2, 2000, 100))
-    check("pontozás költsége 2 × (1000×1 + 50×5) / 1 M", abs(sc["cost_usd"] - 0.0025) < 1e-9, str(sc["cost_usd"]))
-    check("átlagos válaszidő", sc["avg_ms"] == 1000)
-    check("sorrend a KINDS szerint", list(s["kinds"]) == ["score", "questions", "rewrite", "complete"],
+    check("scoring: 2 calls, 2000 in, 100 out", (sc["calls"], sc["in"], sc["out"]) == (2, 2000, 100))
+    check("scoring cost 2 x (1000x1 + 50x5) / 1 M", abs(sc["cost_usd"] - 0.0025) < 1e-9, str(sc["cost_usd"]))
+    check("mean latency", sc["avg_ms"] == 1000)
+    check("order by KINDS", list(s["kinds"]) == ["score", "questions", "rewrite", "complete"],
           str(list(s["kinds"])))
-    check("ár nélküli modell: számolva, de az összegben nincs", s["total"]["unpriced"] == 1
+    check("model without a price: counted, but not in the total", s["total"]["unpriced"] == 1
           and s["kinds"]["complete"]["cost_usd"] == 0)
-    check("összesen 5 hívás", s["total"]["calls"] == 5)
+    check("5 calls in total", s["total"]["calls"] == 5)
     text = usage.format_summary(s)
-    check("parancssori táblázat", "score" in text and "total" in text and "*" in text, text.splitlines()[0])
-    # régi sor kiesik a 30 napos ablakból
+    check("command-line table", "score" in text and "total" in text and "*" in text, text.splitlines()[0])
+    # an old line falls out of the 30-day window
     old = {"t_utc": "2020-01-01T00:00:00Z", "kind": "score", "model": "claude-haiku-4-5", "in": 5, "out": 5,
            "cost_usd": 1.0, "ms": 1}
     with (usage.USAGE_DIR / "2020-01.jsonl").open("w", encoding="utf-8") as f:
         f.write(json.dumps(old) + "\n")
-    check("30 napnál régebbi sor kimarad", usage.summary(30)["kinds"]["score"]["calls"] == 2)
+    check("a line older than 30 days is left out", usage.summary(30)["kinds"]["score"]["calls"] == 2)
     check("days=None: minden sor", usage.summary(None)["kinds"]["score"]["calls"] == 3)
 
 
 def test_fault_tolerance() -> None:
-    print("Hibatűrés")
+    print("Fault tolerance")
     clear()
     usage.USAGE_DIR.mkdir(parents=True, exist_ok=True)
     (usage.USAGE_DIR / "2026-09.jsonl").write_bytes(b"\xff\xfe nem utf-8 \x81")
     (usage.USAGE_DIR / "2026-10.jsonl").write_text('{"kind": "score", "in": 1}\nfélbe{szakadt\n[1,2]\n',
                                                    encoding="utf-8")
-    check("sérült fájl és sor: kihagyva, nem omlik össze", len(usage.read_all()) == 1)
+    check("broken file and line: skipped, no crash", len(usage.read_all()) == 1)
     orig = usage.USAGE_DIR
     usage.USAGE_DIR = TMP / "nem-irhato" / "\0rossz"
     try:
         usage.record("score", "claude-haiku-4-5", None, 1)
-        check("írási hiba: record() nem dob kivételt", True)
+        check("write error: record() does not raise", True)
     except Exception as exc:          # noqa: BLE001
-        check("írási hiba: record() nem dob kivételt", False, repr(exc))
+        check("write error: record() does not raise", False, repr(exc))
     finally:
         usage.USAGE_DIR = orig
 
 
 def test_call_sites() -> None:
-    print("Minden hívástípus naplózódik (hamis klienssel)")
+    print("Every call type is logged (fake client)")
     clear()
     orig = analyzer._client
     cfg = {"mode": "api", "analyze_model": "claude-haiku-4-5", "rewrite_model": "claude-sonnet-5-5",
@@ -163,46 +163,46 @@ def test_call_sites() -> None:
     rows = usage.read_all()
     kinds = [r["kind"] for r in rows]
     check("score, questions, autofix, rewrite, complete, answer, keywords", kinds == list(usage.KINDS), str(kinds))
-    check("a válasz mondata idézőjelek nélkül", sentence == "Keep the public API unchanged.", sentence)
-    check("offline a válasz AI nélkül is mondat",
+    check("the answer sentence without quotation marks", sentence == "Keep the public API unchanged.", sentence)
+    check("offline the answer is a sentence without AI too",
           analyzer.answer_sentence("What must stay the same?", "Public API.", {"mode": "offline"})
           == "What must stay the same? Public API.")
-    check("modell a hívás szerint (javítás 2. szint: Sonnet)",
+    check("model per call (fix level 2: Sonnet)",
           [r["model"] for r in rows] == ["claude-haiku-4-5", "claude-haiku-4-5", "claude-sonnet-5-5",
                                          "claude-sonnet-5-5", "claude-haiku-4-5", "claude-haiku-4-5",
                                          "claude-haiku-5-5"],
           str([r["model"] for r in rows]))
-    check("a tokenek a válasz usage-éből", all((r["in"], r["out"]) == (400, 20) for r in rows))
-    check("a kérés nem változott (nincs új paraméter az API felé)",
+    check("the tokens from the answer's usage", all((r["in"], r["out"]) == (400, 20) for r in rows))
+    check("the request did not change (no new parameter to the API)",
           all("kind" not in req for req in fake.requests))
 
 
 def test_english_default() -> None:
-    print("Angol az elsődleges nyelv")
-    check("alapbeállítás: en", config.DEFAULTS["ui_lang"] == "en")
-    check("a nyelvválasztóban az angol az első", list(i18n.LANGS)[0] == "en")
+    print("English is the primary language")
+    check("default setting: en", config.DEFAULTS["ui_lang"] == "en")
+    check("English is first in the language picker", list(i18n.LANGS)[0] == "en")
     i18n.set_language("xx")
-    check("ismeretlen nyelvkód: angol", i18n.current() == "en")
-    check("az új kulcsok angolul", i18n.t("u_score") == "scoring" and "API usage" in i18n.t("s_usage"))
+    check("unknown language code: English", i18n.current() == "en")
+    check("the new keys in English", i18n.t("u_score") == "scoring" and "API usage" in i18n.t("s_usage"))
     i18n.set_language("hu")
     check("magyarul is", i18n.t("u_score") == "pontozás")
     i18n.set_language("en")
     import promptlog
-    check("#private címke (angol) is kizár a vaultból", promptlog.is_private("Draft my raise request #private")
+    check("the #private tag (English) also excludes from the vault", promptlog.is_private("Draft my raise request #private")
           and promptlog.is_private("Ez titkos #privát") and not promptlog.is_private("Write a post"))
 
 
 def test_settings_label() -> None:
-    print("Beállítások: API-használat sora (offscreen)")
+    print("Settings: API usage line (offscreen)")
     from PySide6.QtWidgets import QApplication
     import app
     qapp = QApplication.instance() or QApplication([])
     clear()
     i18n.set_language("en")
-    check("üres napló", app.SettingsDialog._usage_label().text() == i18n.t("s_usage_none"))
+    check("empty log", app.SettingsDialog._usage_label().text() == i18n.t("s_usage_none"))
     usage.record("score", "claude-haiku-4-5", SimpleNamespace(input_tokens=1000, output_tokens=50), 900)
     text = app.SettingsDialog._usage_label().text()
-    check("hívástípusonkénti sor és összesen", text.startswith("scoring: 1 call(s), 1050 tokens")
+    check("a line per call type and a total", text.startswith("scoring: 1 call(s), 1050 tokens")
           and "Total: 1 call(s)" in text, text.replace("\n", " | "))
     qapp.processEvents()
 
@@ -219,7 +219,7 @@ def main() -> int:
     if FAILS:
         print(f"{len(FAILS)} HIBA: " + "; ".join(FAILS))
         return 1
-    print(f"Minden ellenőrzés sikeres ({time.time() - t0:.1f} mp).")
+    print(f"ALL OK ({time.time() - t0:.1f} s).")
     return 0
 
 

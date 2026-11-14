@@ -1,20 +1,20 @@
-"""Ritkább újraelemzés (2026-11-12, költségcsökkentés 1. lépés).
+"""Less frequent re-analysis (2026-11-12, cost reduction step 1).
 
-A kérdések és a kék javaslatok (a drága hívások) eddig minden 1 mp-es gépelési szünet után
-újra lefutottak, és a futó hívások eredményét a következő leütés eldobta: 2026-11-02 óta a
-fizetett hívásoknak csak kb. harmada jelent meg. Most:
-- a pontozás (Jev, szinte ingyenes) marad a rövid szünet után;
-- a drága kör csak hosszabb szünet után, és csak érdemi változásnál fut (legalább néhány új
-  vagy megváltozott szó, vagy új mondat); a javaslat vagy a szövegjóslás elfogadása nem az;
-- amíg egy drága kör fut, nem indul új; a végén legfeljebb egy pótló kör jön;
-- a kis gépelés közben megérkező eredmény nem vész el;
-- mód- vagy szintváltás és a kézi frissítés (↻ gomb, F5) mindig újrafuttat.
+The questions and the blue suggestions (the expensive calls) used to run again after every 1 s
+typing pause, and the next keystroke threw away the result of the running calls: since
+2026-11-02 only about a third of the paid calls ever showed up. Now:
+- scoring (Jev, almost free) stays after the short pause;
+- the expensive round runs only after a longer pause, and only on a substantive change (at least
+  a few new or changed words, or a new sentence); accepting a suggestion or a prediction is not one;
+- while an expensive round runs no new one starts; at most one catch-up round follows at the end;
+- a result arriving during a little typing is not lost;
+- a mode or level change and the manual refresh (↻ button, F5) always re-run.
 
-Futtatás:
+Run:
     python tests/test_rerun.py
 
-API nélkül fut (hamis elemző függvényekkel), ideiglenes beállításokkal, offscreen.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Runs without API (fake analyser functions), with temporary settings, offscreen.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -52,21 +52,21 @@ BASE = "Írj egy PowerShell szkriptet, ami a Letöltések mappából átmásolja
 
 
 def test_substantive_change() -> None:
-    print("Mikor érdemi a változás (substantive_change)")
+    print("When a change is substantive (substantive_change)")
     import app
     sc = app.substantive_change
-    check("az első elemzés mindig fut", sc("", BASE))
-    check("egy elírás javítása nem érdemi", not sc(BASE, BASE.replace("szkriptet", "szkriptett")))
-    check("két új szó nem érdemi", not sc(BASE, BASE + " a Dokumentumokba"))
-    check(f"{app.DEEP_MIN_WORDS} új szó érdemi",
+    check("the first analysis always runs", sc("", BASE))
+    check("a typo fix is not substantive", not sc(BASE, BASE.replace("szkriptet", "szkriptett")))
+    check("two new words are not substantive", not sc(BASE, BASE + " a Dokumentumokba"))
+    check(f"{app.DEEP_MIN_WORDS} new words are substantive",
           sc(BASE, BASE + " a Dokumentumok mappába, és írja ki a fájlok számát is"))
-    check("egy új mondat érdemi", sc(BASE + ".", BASE + ". Naplózz."))
-    check("csak szóköz vagy sortörés nem érdemi", not sc(BASE, BASE.replace(" ", "  ") + "\n"))
-    check("egy írásjel a végén nem érdemi", not sc(BASE, BASE + "."))
+    check("a new sentence is substantive", sc(BASE + ".", BASE + ". Naplózz."))
+    check("only whitespace or a line break is not substantive", not sc(BASE, BASE.replace(" ", "  ") + "\n"))
+    check("a punctuation mark at the end is not substantive", not sc(BASE, BASE + "."))
 
 
 class Fakes:
-    """Hamis elemző függvények: számolnak, és kérésre megvárják a `gate` eseményt."""
+    """Fake analyser functions: they count calls and, on request, wait for the `gate` event."""
 
     def __init__(self) -> None:
         self.calls = {"score": 0, "questions": 0, "autofix": 0}
@@ -102,7 +102,7 @@ def wait(qapp, pred, timeout: float = 3.0) -> bool:
 
 
 def test_panel() -> None:
-    print("A panel viselkedése (hamis elemzővel, offscreen)")
+    print("Panel behaviour (fake analyser, offscreen)")
     from PySide6.QtCore import QEvent, Qt
     from PySide6.QtGui import QKeyEvent, QTextCursor
     from PySide6.QtWidgets import QApplication
@@ -119,72 +119,72 @@ def test_panel() -> None:
         p.show()
         deep = lambda: f.calls["autofix"]          # noqa: E731
 
-        def idle() -> bool:          # a drága kör minden hívása lezárult (a jelzés is feldolgozva)
+        def idle() -> bool:          # every call of the expensive round has finished (the signal is processed too)
             return wait(qapp, lambda: p._deep_busy == 0)
 
         def type_and_pause(text: str) -> None:
-            """Mintha begépelné és megállna: a valódi időzítők helyett kézzel lép."""
+            """As if typed in and paused: steps by hand instead of the real timers."""
             p.edit.setPlainText(text)
             p.timer.stop()
             p.deep_timer.stop()
             p._maybe_deep()
 
         p.edit.setPlainText(BASE)
-        check("gépelés után a pontozás a rövid szünettel indul",
+        check("after typing, scoring starts with the short pause",
               p.timer.isActive() and p.timer.interval() == cfg["pause_ms"])
-        check(f"a drága kör a hosszabb szünettel ({app.DEEP_PAUSE_MS} ms)",
+        check(f"the expensive round with the longer pause ({app.DEEP_PAUSE_MS} ms)",
               p.deep_timer.isActive() and p.deep_timer.interval() == app.DEEP_PAUSE_MS)
         p.deep_timer.stop()
         p.timer.stop()
         p._start_analysis()
-        check("a rövid szünet csak pontoz",
+        check("the short pause only scores",
               wait(qapp, lambda: f.calls["score"] == 1) and f.calls["questions"] == 0 and deep() == 0)
         p._maybe_deep()
-        check("a hosszabb szünet után kérdések és javítás",
+        check("after the longer pause questions and fixes",
               wait(qapp, lambda: deep() == 1 and f.calls["questions"] == 1) and idle())
         check("a javaslat megjelenik", wait(qapp, lambda: len(p._edits) == 1))
 
         type_and_pause(BASE.replace("szkriptet", "szkriptett"))
         idle()
-        check("egy elírás után nincs új drága kör", deep() == 1, str(f.calls))
+        check("no new expensive round after a typo fix", deep() == 1, str(f.calls))
 
         type_and_pause(BASE + " a Dokumentumok mappába, és írja ki a fájlok számát is")
-        check("érdemi változás után új kör", wait(qapp, lambda: deep() == 2) and idle())
+        check("a new round after a substantive change", wait(qapp, lambda: deep() == 2) and idle())
 
-        # amíg fut, nem indul új; a végén egy pótló kör
+        # while one runs no new one starts; one catch-up round at the end
         f.gate.clear()
         type_and_pause(BASE + ". Naplózz minden lépést egy log fájlba a Temp mappában.")
         type_and_pause(BASE + ". Naplózz minden lépést egy log fájlba a Temp mappában. Utána tömörítsd.")
-        check("futó kör közben nem indul új", p._deep_busy == 2 and deep() == 2, f"busy={p._deep_busy}")
+        check("no new one starts while a round runs", p._deep_busy == 2 and deep() == 2, f"busy={p._deep_busy}")
         p.edit.moveCursor(QTextCursor.End)
-        p.edit.insertPlainText("x")                     # kis gépelés a hívás alatt
+        p.edit.insertPlainText("x")                     # a little typing during the call
         p.timer.stop()
         p.deep_timer.stop()
         f.gate.set()
-        check("a végén egyetlen pótló kör", wait(qapp, lambda: deep() == 4) and
+        check("a single catch-up round at the end", wait(qapp, lambda: deep() == 4) and
               f.texts[-1].endswith("Utána tömörítsd.x"), str(f.calls))
         idle()
-        check("nem indul több", deep() == 4, str(f.calls))
-        check("a kis gépelés közben érkezett eredmény nem veszett el", len(p._edits) == 1)
+        check("no more start", deep() == 4, str(f.calls))
+        check("the result that arrived during a little typing was not lost", len(p._edits) == 1)
 
-        # az elfogadott javaslat nem indít új kört
+        # an accepted suggestion does not start a new round
         p._accept_edit(p._edits[0])
         p.timer.stop()
         p.deep_timer.stop()
         p._maybe_deep()
         idle()
-        check("a javaslat elfogadása nem indít drága kört", deep() == 4, str(f.calls))
+        check("accepting a suggestion does not start an expensive round", deep() == 4, str(f.calls))
 
-        # módváltás és kézi frissítés
+        # mode change and manual refresh
         p._rerun_soon()
-        check("mód- vagy szintváltás mindig újrafuttat", wait(qapp, lambda: deep() == 5) and idle())
+        check("a mode or level change always re-runs", wait(qapp, lambda: deep() == 5) and idle())
         p.rerun_btn.click()
-        check("a ↻ gomb újrafuttat", wait(qapp, lambda: deep() == 6) and idle())
+        check("the ↻ button re-runs", wait(qapp, lambda: deep() == 6) and idle())
         p.eventFilter(p.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_F5, Qt.NoModifier))
-        check("az F5 is", wait(qapp, lambda: deep() == 7))
+        check("F5 too", wait(qapp, lambda: deep() == 7))
 
         p.edit.clear()
-        check("kitörölt szövegnél nincs drága kör", not p.deep_timer.isActive())
+        check("no expensive round for deleted text", not p.deep_timer.isActive())
         p.close()
         qapp.processEvents()
     finally:
@@ -192,13 +192,13 @@ def test_panel() -> None:
 
 
 def test_review_fixes() -> None:
-    print("A kódellenőrzés észrevételei (offscreen)")
+    print("Code review findings (offscreen)")
     from PySide6.QtWidgets import QApplication
     import app
     qapp = QApplication.instance() or QApplication([])
     sc = app.substantive_change
-    check("tizedes pont (v3.5) nem új mondat", not sc(BASE, BASE + " v3.5"))
-    check("pont nélküli prompt után hozzáírt mondat: a mondatszám nem dönt egyedül",
+    check("a decimal point (v3.5) is not a new sentence", not sc(BASE, BASE + " v3.5"))
+    check("a sentence added after a prompt without a full stop: the sentence count does not decide alone",
           not sc(BASE, BASE + " a log"))
     f = Fakes()
     orig = analyzer.score, analyzer.questions, analyzer.autofix, analyzer.rewrite_and_score
@@ -212,35 +212,35 @@ def test_review_fixes() -> None:
         def idle(p) -> bool:
             return wait(qapp, lambda: p._deep_busy == 0)
 
-        # 1. irányított kártya: a pontszám nem marad "foglalt" a drága kör után
+        # 1. guided card: the score does not stay "busy" after the expensive round
         p = app.InputPanel(lambda *_a: None, dict(base, panel_theme="clean_card"))
         p.show()
         p.edit.setPlainText(BASE)
         p.timer.stop(); p.deep_timer.stop()
         p._start_analysis()
-        wait(qapp, lambda: p._scores is not None)     # a pontszám már megjött, mielőtt a kör indul
+        wait(qapp, lambda: p._scores is not None)     # the score has arrived before the round starts
         p._maybe_deep()
-        check("irányított mód: a kör után a pontszám nem marad halványítva",
+        check("guided mode: after the round the score does not stay dimmed",
               idle(p) and wait(qapp, lambda: p.score_chip.number.property("busy") is False),
               str(p.score_chip.number.property("busy")))
-        # 2. a válaszidő a drága kör saját kezdetétől
-        p._t0 = time.time() - 30                      # mintha a pontozás régen indult volna
+        # 2. the latency counts from the expensive round's own start
+        p._t0 = time.time() - 30                      # as if scoring had started long ago
         p.edit.setPlainText(BASE + ". Naplózz minden lépést egy log fájlba.")
         p.timer.stop(); p.deep_timer.stop()
         p._maybe_deep()
         idle(p)
         lat = (p._session or {}).get("fix_runs", [{}])[-1].get("latency_ms", 10 ** 9)
-        check("a javítás válaszideje a kör kezdetétől számít (nem a pontozásétól)", lat < 5000, str(lat))
-        # 3. átírás és küldés: nem indul utána fizetett kör
+        check("the fix latency counts from the round's start (not from scoring's)", lat < 5000, str(lat))
+        # 3. rewrite and send: no paid round starts afterwards
         p.edit.setPlainText(BASE + " és a Képek mappából a PNG fájlokat is, almappákkal együtt, dátum szerint")
-        check("gépelés után a drága kör időzítve", p.deep_timer.isActive())
+        check("after typing the expensive round is scheduled", p.deep_timer.isActive())
         p._start_rewrite()
-        check("átírás indításakor a drága kör időzítője leáll", not p.deep_timer.isActive())
+        check("starting a rewrite stops the expensive round's timer", not p.deep_timer.isActive())
         idle(p)
         p.edit.setPlainText(BASE + " és a Zene mappából az MP3 fájlokat is, almappákkal együtt, név szerint")
         p._submit(send=False)
-        check("küldéskor (átadáskor) is leáll", not p.deep_timer.isActive())
-        # 5. a kérdésre adott válasz mondata kérésre újraelemez
+        check("sending (handing over) stops it too", not p.deep_timer.isActive())
+        # 5. the sentence from an answered question re-analyses on request
         p.edit.setPlainText(BASE)
         p.timer.stop(); p.deep_timer.stop()
         p._maybe_deep(force=True)
@@ -248,22 +248,22 @@ def test_review_fixes() -> None:
         n = f.calls["questions"]
         p._append_sentence("The output should be a log file.")
         p.deep_timer.timeout.emit()
-        check("a válaszként hozzáírt mondat után új kör (rövid mondatnál is)",
+        check("a new round after the sentence added as an answer (even a short one)",
               wait(qapp, lambda: f.calls["questions"] == n + 1) and idle(p), str(f.calls))
-        # 7–8. gyors mód- és szintváltás: egyetlen kör; az újrakezdés törli a kényszerítést
+        # 7–8. quick mode and level changes: a single round; restarting clears the forcing
         n = f.calls["questions"]
         p._rerun_soon(); p._rerun_soon()
-        check("két gyors módváltás egy időzítőn osztozik", p.deep_timer.isActive())
+        check("two quick mode changes share one timer", p.deep_timer.isActive())
         p.deep_timer.timeout.emit()
         idle(p)
         time.sleep(0.3); qapp.processEvents()
-        check("…és egyetlen kört indít", f.calls["questions"] == n + 1, str(f.calls))
+        check("…and start a single round", f.calls["questions"] == n + 1, str(f.calls))
         p._deep_requested = True
         p._reset_suggestions()
-        check("az újrakezdés törli a kért és a függő kényszerítést",
+        check("restarting clears the requested and the pending forcing",
               not p._deep_requested and not p._deep_force and not p._deep_pending)
         p.close()
-        # 4. offline módban nincs költség: minden szünet után frissül
+        # 4. offline mode has no cost: refreshed after every pause
         f2 = Fakes()
         analyzer.questions = f2.questions
         p = app.InputPanel(lambda *_a: None, dict(base, mode="offline", panel_theme="classic"))
@@ -274,9 +274,9 @@ def test_review_fixes() -> None:
         p.edit.setPlainText(BASE + " a")
         p.timer.stop(); p.deep_timer.stop()
         p._maybe_deep()
-        check("offline módban egy szó is új kört indít (nincs mit spórolni)",
+        check("in offline mode even one word starts a new round (nothing to save)",
               wait(qapp, lambda: f2.calls["questions"] == 2) and idle(p), str(f2.calls))
-        check("a pontozás előtt lefutó kör is naplózódik (nincs elszálló hiba)",
+        check("a round finishing before scoring is logged too (no stray error)",
               bool(p._session and len(p._session["analyses"]) == 2),
               str(len((p._session or {}).get("analyses", []))))
         p.close()
@@ -293,7 +293,7 @@ def main() -> int:
     if FAILS:
         print(f"{len(FAILS)} HIBA: " + "; ".join(FAILS))
         return 1
-    print("Minden ellenőrzés sikeres.")
+    print("ALL OK")
     return 0
 
 

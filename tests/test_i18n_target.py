@@ -1,11 +1,11 @@
-"""A felület nyelve (magyar / angol) és a felület-profil (felületenként megjegyzett mód).
+"""The interface language (Hungarian / English) and the surface profile (mode remembered per surface).
 
-Futtatás:
+Run:
     python tests/test_i18n_target.py
 
-API-hívás nincs, a panel képernyő nélkül (offscreen) épül fel ideiglenes vaulttal és ideiglenes
-beállításfájllal, így a valódi beállításokhoz és a vaulthoz nem nyúl.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+No API calls; the panel is built without a screen (offscreen) with a temporary vault and a
+temporary settings file, so the real settings and vault are not touched.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="pb_i18n_"))
-config.CFG_DIR = TMP / "cfg"                     # a valódi config.json érintetlen marad
+config.CFG_DIR = TMP / "cfg"                     # the real config.json is left untouched
 config.CFG_PATH = config.CFG_DIR / "config.json"
 
 import i18n  # noqa: E402
@@ -40,32 +40,32 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def test_table() -> None:
-    print("Fordítási tábla")
+    print("Translation table")
     missing = [k for k, (hu, en) in i18n._S.items() if not hu or not en]
-    check("minden kulcsnak van magyar és angol szövege", not missing, ", ".join(missing))
+    check("every key has a Hungarian and an English text", not missing, ", ".join(missing))
     bad = []
     for k, (hu, en) in i18n._S.items():
         if set(re.findall(r"{(\w+)", hu)) != set(re.findall(r"{(\w+)", en)):
             bad.append(k)
-    check("a helyőrzők ({név}) a két nyelvben egyeznek", not bad, ", ".join(bad))
-    # kivétel: a vaultbeli nevek (Prompt-napló mappa, #privát címke) az angol felületen is ezek
+    check("the placeholders ({name}) match in the two languages", not bad, ", ".join(bad))
+    # exception: vault names (Prompt-napló folder, #privát tag) are the same in the English UI
     names = re.compile(r"Prompt-napló|#privát|Nyelv")
     accented = [k for k, (_hu, en) in i18n._S.items()
                 if re.search(r"[áéíóöőúüű]", names.sub("", en))]
-    check("az angol szövegekben nincs magyar ékezet", not accented, ", ".join(accented))
+    check("no Hungarian accents in the English texts", not accented, ", ".join(accented))
     i18n.set_language("en")
-    check("angol szöveg", t("rewrite") == "Rewrite")
-    check("helyőrző kitöltése", t("saved_as", name="x.md") == "Saved: x.md")
-    check("angol módnév", i18n.mode_title("kodolas", "Kódolás és automatizálás") == "Coding & automation")
-    check("saját mód neve marad", i18n.mode_title("sajat", "Saját mód") == "Saját mód")
+    check("English text", t("rewrite") == "Rewrite")
+    check("placeholder filled in", t("saved_as", name="x.md") == "Saved: x.md")
+    check("English mode name", i18n.mode_title("kodolas", "Kódolás és automatizálás") == "Coding & automation")
+    check("own mode keeps its name", i18n.mode_title("sajat", "Saját mód") == "Saját mód")
     i18n.set_language("xx")
-    check("ismeretlen nyelvkód → angol (elsődleges nyelv)", i18n.current() == "en" and t("rewrite") == "Rewrite")
+    check("unknown language code → English (primary language)", i18n.current() == "en" and t("rewrite") == "Rewrite")
     check("ismeretlen kulcs → maga a kulcs", t("nincs_ilyen") == "nincs_ilyen")
     i18n.set_language("hu")
 
 
 def test_errors() -> None:
-    print("Hibaüzenetek a felület nyelvén")
+    print("Error messages in the interface language")
     import analyzer
     i18n.set_language("en")
     try:
@@ -73,23 +73,23 @@ def test_errors() -> None:
         msg = ""
     except analyzer.AnalysisError as exc:
         msg = str(exc)
-    check("üres prompt angolul", msg == "Empty prompt.", msg)
+    check("empty prompt in English", msg == "Empty prompt.", msg)
     i18n.set_language("hu")
     try:
         analyzer.score("", {"mode": "api"})
     except analyzer.AnalysisError as exc:
         msg = str(exc)
-    check("üres prompt magyarul", msg == "Üres prompt.", msg)
+    check("empty prompt in Hungarian", msg == "Üres prompt.", msg)
 
 
 def test_target_note() -> None:
-    print("Felület-megjegyzés a modellnek")
+    print("Surface note for the model")
     code = "Claude Code (VS Code)"
-    check("Claude Code: ágens-megjegyzés a mód után",
+    check("Claude Code: agent note after the mode",
           "AGENT" in modes.with_target("MÓDSZÖVEG", code) and
           modes.with_target("MÓDSZÖVEG", code).startswith("MÓDSZÖVEG"))
-    check("üres módnál csak a megjegyzés", modes.with_target("", code) == modes.TARGET_NOTES[code])
-    check("desktopon nincs megjegyzés", modes.with_target("X", "Claude desktop") == "X")
+    check("with an empty mode only the note", modes.with_target("", code) == modes.TARGET_NOTES[code])
+    check("no note on the desktop", modes.with_target("X", "Claude desktop") == "X")
 
 
 def test_panel() -> None:
@@ -105,60 +105,60 @@ def test_panel() -> None:
     i18n.set_language("en")
     panel = app.InputPanel(lambda *_a: None, cfg)
     check("angol gombfelirat", panel.rewrite_btn.text() == "Rewrite", panel.rewrite_btn.text())
-    check("angol fül", panel.tab_help.text() == "Assist")
+    check("English tab", panel.tab_help.text() == "Assist")
     check("angol szint", panel.level_combo.itemText(2) == "Fixes: Clarify", panel.level_combo.itemText(2))
     idx = panel.mode_combo.findData("kodolas")
-    check("angol módnév a listában", "Coding & automation" in panel.mode_combo.itemText(idx),
+    check("English mode name in the list", "Coding & automation" in panel.mode_combo.itemText(idx),
           panel.mode_combo.itemText(idx))
-    check("angol helyőrző", panel.edit.placeholderText().startswith("Type your prompt"))
+    check("English placeholder", panel.edit.placeholderText().startswith("Type your prompt"))
 
-    # nyelvváltás futás közben
+    # switching the language at runtime
     i18n.set_language("hu")
     panel.retranslate()
-    check("váltás után magyar felirat", panel.rewrite_btn.text() == "Átírás")
-    check("váltás után magyar szint", panel.level_combo.itemText(2) == "Javítás: Pontosítás")
-    check("váltás után magyar módnév",
+    check("Hungarian label after switching", panel.rewrite_btn.text() == "Átírás")
+    check("Hungarian level after switching", panel.level_combo.itemText(2) == "Javítás: Pontosítás")
+    check("Hungarian mode name after switching",
           "Kódolás" in panel.mode_combo.itemText(panel.mode_combo.findData("kodolas")))
 
-    # felület-profil
+    # surface profile
     panel.set_target("Claude desktop")
-    check("desktop: marad az Általános", cfg["prompt_mode"] == modes.GENERAL, cfg["prompt_mode"])
+    check("desktop: General stays", cfg["prompt_mode"] == modes.GENERAL, cfg["prompt_mode"])
     panel.set_target("Claude Code (VS Code)")
-    check("Claude Code: Kódolás mód", cfg["prompt_mode"] == "kodolas", cfg["prompt_mode"])
-    check("állapotsor jelzi a váltást", "Kódolás" in panel.status.text(), panel.status.text())
-    check("a modell a felület-megjegyzést is megkapja", "AGENT" in panel._mode_text())
+    check("Claude Code: Coding mode", cfg["prompt_mode"] == "kodolas", cfg["prompt_mode"])
+    check("the status line shows the switch", "Kódolás" in panel.status.text(), panel.status.text())
+    check("the model also gets the surface note", "AGENT" in panel._mode_text())
     panel.set_target("Claude desktop")
-    check("vissza a desktopra: Általános (nem ragad át a Kódolás)",
+    check("back to the desktop: General (Coding does not stick)",
           cfg["prompt_mode"] == modes.GENERAL, cfg["prompt_mode"])
-    panel._select_mode("elemzes")                 # kézi választás a desktopon
-    check("kézi választás megmarad a desktophoz",
+    panel._select_mode("elemzes")                 # manual choice on the desktop
+    check("the manual choice stays for the desktop",
           cfg["target_modes"].get("Claude desktop") == "elemzes", str(cfg["target_modes"]))
     panel.set_target("Claude Code (VS Code)")
-    panel._select_mode("dokumentacio")            # kézi választás Claude Code-ban
+    panel._select_mode("dokumentacio")            # manual choice in Claude Code
     panel.set_target("Claude desktop")
-    check("desktop: a kézzel választott Elemzés", cfg["prompt_mode"] == "elemzes", cfg["prompt_mode"])
+    check("desktop: the manually chosen Analysis", cfg["prompt_mode"] == "elemzes", cfg["prompt_mode"])
     panel.set_target("Claude Code (VS Code)")
-    check("Claude Code: a kézzel választott Dokumentáció (nem az alap Kódolás)",
+    check("Claude Code: the manually chosen Documentation (not the default Coding)",
           cfg["prompt_mode"] == "dokumentacio", cfg["prompt_mode"])
-    check("a beállítás fájlba mentődött",
+    check("the setting was saved to the file",
           config.load().get("target_modes", {}).get("Claude Code (VS Code)") == "dokumentacio")
 
-    # projektkártya pb_mod: felülírja a felületet, és nem a felület módjaként jegyződik meg
+    # project card pb_mod: overrides the surface and is not remembered as the surface's mode
     proj = "Teszt projekt"
     card = modes.vault.project_card(str(vault_dir), proj)
     card.parent.mkdir(parents=True, exist_ok=True)
     card.write_text("---\npb_mod: marketing\n---\n# Teszt\n", encoding="utf-8")
     panel.set_target("Claude desktop")
     panel.set_project(proj)
-    check("projektkártya: Marketing", cfg["prompt_mode"] == "marketing", cfg["prompt_mode"])
+    check("project card: Marketing", cfg["prompt_mode"] == "marketing", cfg["prompt_mode"])
     panel.set_target("Claude Code (VS Code)")
-    check("projektkártyás projekt alatt a felület nem vált módot",
+    check("under a project with a card the surface does not switch the mode",
           cfg["prompt_mode"] == "marketing", cfg["prompt_mode"])
-    check("a projekt módja nem írta felül a desktop emlékét",
+    check("the project's mode did not overwrite the desktop's memory",
           cfg["target_modes"].get("Claude desktop") == "elemzes", str(cfg["target_modes"]))
     panel.set_project("")
     panel.set_target("Claude desktop")
-    check("projekt nélkül vissza a desktop saját módjára",
+    check("without a project back to the desktop's own mode",
           cfg["prompt_mode"] == "elemzes", cfg["prompt_mode"])
     panel.close()
     qapp.processEvents()
@@ -173,7 +173,7 @@ def main() -> int:
     if FAILS:
         print(f"{len(FAILS)} HIBA: " + "; ".join(FAILS))
         return 1
-    print("Minden ellenőrzés sikeres.")
+    print("ALL OK")
     return 0
 
 

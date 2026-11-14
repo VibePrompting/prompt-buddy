@@ -1,10 +1,10 @@
-"""A skill-ajánló a panelen: megjelenés, Ctrl+Space / Ctrl+Shift+Space, felület, beállítás.
+"""Skill suggestions on the panel: display, Ctrl+Space / Ctrl+Shift+Space, surface, setting.
 
-Futtatás:
+Run:
     python tests/test_tool_rec_ui.py
 
-API nélkül (hamis elemzővel), ideiglenes beállítás- és vault-mappával, offscreen.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Without API (fake analyser), with temporary settings and vault folders, offscreen.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ import config  # noqa: E402
 TMP = Path(tempfile.mkdtemp(prefix="pb_recui_"))
 config.CFG_DIR = TMP / "cfg"
 config.CFG_PATH = config.CFG_DIR / "config.json"
-config.save({**config.load(), "ui_lang": "hu"})   # ezek a tesztek a magyar vault-elrendezést feltételezik
+config.save({**config.load(), "ui_lang": "hu"})   # these tests assume the Hungarian vault layout
 
 import analyzer  # noqa: E402
 import journal  # noqa: E402
@@ -74,7 +74,7 @@ def main() -> int:
             return key(Qt.Key_Space, Qt.ControlModifier | Qt.ShiftModifier)
 
         def fresh() -> None:
-            """Új prompt: a szöveg törlése (az elvetett ajánlások listája is ürül)."""
+            """New prompt: clearing the text (the list of dismissed suggestions is cleared too)."""
             p.edit.set_ghost("")
             p.edit.setPlainText("")
 
@@ -85,85 +85,85 @@ def main() -> int:
             p.deep_timer.stop()
             p._refresh_rec()
 
-        print("Megjelenés")
-        check("alapból be van kapcsolva", config.DEFAULTS.get("recommend_tools") is True)
+        print("Display")
+        check("on by default", config.DEFAULTS.get("recommend_tools") is True)
         type_text(IDEA)
-        check("Claude Code-ban látszik", p.rec_line.isVisibleTo(p) and "/superpowers:brainstorming" in p.rec_line.text(),
+        check("visible in Claude Code", p.rec_line.isVisibleTo(p) and "/superpowers:brainstorming" in p.rec_line.text(),
               p.rec_line.text())
-        check("magyarázat is van", "Új funkció" in p.rec_line.text() or "Before" in p.rec_line.text(),
+        check("has a reason too", "Új funkció" in p.rec_line.text() or "Before" in p.rec_line.text(),
               p.rec_line.text())
-        check("aktív", p.rec_line.property("active") is True)
-        check("a sor a Ctrl+Space-t mutatja", "Ctrl+Space" in p.rec_line.text() and "Tab:" not in p.rec_line.text(),
+        check("active", p.rec_line.property("active") is True)
+        check("the line shows Ctrl+Space", "Ctrl+Space" in p.rec_line.text() and "Tab:" not in p.rec_line.text(),
               p.rec_line.text())
         type_text(IDEA, target="")
-        check("ismeretlen felületen nem látszik", not p.rec_line.isVisibleTo(p))
+        check("not visible on an unknown surface", not p.rec_line.isVisibleTo(p))
 
         print("Ctrl+Space")
         type_text(IDEA)
         p._deep_text = IDEA
         check("Ctrl+Space elfogadja", accept())
-        check("a szöveg /paranccsal kezdődik", p.edit.toPlainText() == "/superpowers:brainstorming " + IDEA,
+        check("the text starts with /command", p.edit.toPlainText() == "/superpowers:brainstorming " + IDEA,
               p.edit.toPlainText())
-        check("a sor eltűnik", not p.rec_line.isVisibleTo(p))
-        check("nem számít érdemi változásnak", not app.substantive_change(p._deep_text, p.edit.toPlainText()),
+        check("the line disappears", not p.rec_line.isVisibleTo(p))
+        check("does not count as a substantive change", not app.substantive_change(p._deep_text, p.edit.toPlainText()),
               p._deep_text)
         p._refresh_rec()
-        check("/-rel kezdődő szövegnél nincs újabb ajánlás", not p.rec_line.isVisibleTo(p))
+        check("no further suggestion for text starting with /", not p.rec_line.isVisibleTo(p))
 
-        print("Elsőbbség")
+        print("Priority")
         fresh()
         type_text(IDEA)
-        check("az ajánlás látszik (az elsőbbségi próbák előfeltétele)", p._rec is not None)
+        check("the suggestion is visible (precondition of the priority tests)", p._rec is not None)
         p.edit.set_ghost(" és kész")
         p.edit.moveCursor(p.edit.textCursor().MoveOperation.End)
         key(Qt.Key_Tab)
-        check("a Tab a ghostot fogadja el, nem az ajánlást", not p.edit.toPlainText().startswith("/")
+        check("Tab accepts the ghost, not the suggestion", not p.edit.toPlainText().startswith("/")
               and p._rec is not None, p.edit.toPlainText())
         fresh()
         type_text(IDEA)
-        check("az ajánlás újra látszik", p._rec is not None)
+        check("the suggestion is visible again", p._rec is not None)
         accepted = []
         p._edits = [{"category": "konkretsag"}]
         orig_active, p._accept_active = p._accept_active, lambda: accepted.append(1)
         key(Qt.Key_Tab)
-        check("a Tab a kék javaslatot fogadja el", accepted == [1] and not p.edit.toPlainText().startswith("/"))
-        check("kék javaslat mellett is a Ctrl+Space az ajánlásé", accept() and p.edit.toPlainText().startswith("/"),
+        check("Tab accepts the blue suggestion", accepted == [1] and not p.edit.toPlainText().startswith("/"))
+        check("next to a blue suggestion too, Ctrl+Space belongs to the suggestion", accept() and p.edit.toPlainText().startswith("/"),
               p.edit.toPlainText())
         p._accept_active, p._edits = orig_active, []
         fresh()
         type_text(IDEA)
-        check("Shift+Tab nem veti el az ajánlást", not key(Qt.Key_Backtab) and p._rec is not None)
+        check("Shift+Tab does not dismiss the suggestion", not key(Qt.Key_Backtab) and p._rec is not None)
 
         print("Ctrl+Shift+Space")
         fresh()
         type_text(IDEA)
         check("Ctrl+Shift+Space elveti", dismiss() and not p.rec_line.isVisibleTo(p))
         type_text(IDEA + " még több részlettel")
-        check("ugyanannál a promptnál nem jön vissza", not p.rec_line.isVisibleTo(p))
+        check("does not come back for the same prompt", not p.rec_line.isVisibleTo(p))
         p.edit.setPlainText("")
         type_text(IDEA)
-        check("a szöveg törlése után újra jöhet", p.rec_line.isVisibleTo(p))
+        check("may come again after the text is cleared", p.rec_line.isVisibleTo(p))
 
         print("claude.ai")
         type_text(WORD, target="claude.ai")
-        check("szinkronizált skill ajánlva", p.rec_line.isVisibleTo(p) and "docx" in p.rec_line.text(),
+        check("synced skill suggested", p.rec_line.isVisibleTo(p) and "docx" in p.rec_line.text(),
               p.rec_line.text())
         accept()
-        check("kérő mondat a prompt nyelvén", p.edit.toPlainText() == "Használd a docx skillt. " + WORD,
+        check("request sentence in the prompt's language", p.edit.toPlainText() == "Használd a docx skillt. " + WORD,
               p.edit.toPlainText())
 
-        print("Kódellenőrzés javításai")
+        print("Code review fixes")
         p.edit.setPlainText("")
         type_text(WORD, target="claude.ai")
         accept()
         p._refresh_rec()
-        check("claude.ai: elfogadás után nincs láncolt újabb ajánlás", not p.rec_line.isVisibleTo(p),
+        check("claude.ai: no chained suggestion after accepting", not p.rec_line.isVisibleTo(p),
               p.rec_line.text())
         p.edit.setPlainText("")
         type_text(IDEA)
-        check("Claude Code-ban látszik (előfeltétel)", p._rec is not None)
+        check("visible in Claude Code (precondition)", p._rec is not None)
         p.set_target("claude.ai")
-        check("felületváltás után nem marad a régi felület ajánlása",
+        check("after a surface switch the old surface's suggestion does not stay",
               p._rec is None or p._rec.surface == "claude-ai", repr(p._rec))
         p.edit.setPlainText("")
         p._target = "Claude Code (VS Code)"
@@ -186,22 +186,22 @@ def main() -> int:
                 if scored:
                     break
                 __import__("time").sleep(0.02)
-            check("olvashatatlan jegyzetnél a pontozás akkor is fut", not crashed and scored == [1], crashed)
-            check("és nincs ajánlás", not p.rec_line.isVisibleTo(p))
+            check("scoring still runs with an unreadable note", not crashed and scored == [1], crashed)
+            check("and there is no suggestion", not p.rec_line.isVisibleTo(p))
         finally:
             analyzer.score = orig_score
             note.write_bytes(good)
 
-        print("Irányított téma (talking_ghost)")
+        print("Guided theme (talking_ghost)")
         g = app.InputPanel(lambda *_a: None, dict(cfg, panel_theme="talking_ghost"))
         g.show()
-        check("a téma irányított (előfeltétel)", g._guided)
+        check("the theme is guided (precondition)", g._guided)
         g._target = "Claude Code (VS Code)"
         g.edit.setPlainText(IDEA)
         g.timer.stop()
         g.deep_timer.stop()
         g._refresh_rec()
-        check("az ajánlás látszik", g._rec is not None)
+        check("the suggestion is visible", g._rec is not None)
         check("Ctrl+Space ott is elfogadja", g.eventFilter(g.edit, QKeyEvent(QEvent.KeyPress, Qt.Key_Space,
               Qt.ControlModifier)) and g.edit.toPlainText().startswith("/superpowers:brainstorming "),
               g.edit.toPlainText())
@@ -212,27 +212,27 @@ def main() -> int:
               Qt.ControlModifier | Qt.ShiftModifier)) and g._rec is None)
         g.close()
 
-        print("Offline és kikapcsolás")
+        print("Offline and turned off")
         p.edit.setPlainText("")
         p.cfg["mode"] = "offline"
         type_text(IDEA)
-        check("offline módban is működik", p.rec_line.isVisibleTo(p))
+        check("works in offline mode too", p.rec_line.isVisibleTo(p))
         p.edit.setPlainText("")
         p.cfg["recommend_tools"] = False
         type_text(IDEA)
-        check("kikapcsolva nem látszik", not p.rec_line.isVisibleTo(p))
+        check("not visible when turned off", not p.rec_line.isVisibleTo(p))
         p.cfg["recommend_tools"] = True
 
         dcfg = config.load()
         dcfg.update({"vault_path": str(TMP / "vault"), "recommend_tools": False})
         dlg = app.SettingsDialog(dcfg)
-        check("a beállításokban van kapcsoló, a mentett értékkel", dlg.recommend.currentData() is False)
+        check("settings have a switch, with the saved value", dlg.recommend.currentData() is False)
         dlg.recommend.setCurrentIndex(dlg.recommend.findData(True))
         dlg._save()
-        check("mentéskor frissül", dlg.cfg["recommend_tools"] is True and config.load()["recommend_tools"] is True)
+        check("updated on save", dlg.cfg["recommend_tools"] is True and config.load()["recommend_tools"] is True)
     finally:
         analyzer.score, analyzer.questions, analyzer.autofix, tools_catalog.cached = orig
-    print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 
 
