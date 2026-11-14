@@ -1,16 +1,16 @@
-"""Overlay-célpont és szövegjóslás (2026-10-31-i hibák), offline.
+"""Overlay target and predictive text (bugs of 2026-10-31), offline.
 
-1. és 4. hiba: VS Code-ban a tracker a régi (rejtett fülbeli) mezőt tartotta meg; a régi elem a
-   régi helyét adja, és küldéskor azt a fület hozza elő. Itt a döntő függvények (fókuszban lévő
-   mező, a mező helyén látható tartalom) hamis UIA-elemekkel; az élő eset:
-   tests/live_tracker_tabs.py.
-2. hiba: az AI-folytatás ráragadt a kész szóra ("why it" + "doesn't" → "itdoesn't"),
-   megismételte a már leírt szöveget, vagy szó közepén szakadt meg.
+Bugs 1 and 4: in VS Code the tracker kept the old input (in a hidden tab); the old element gives
+   its old position and brings that tab forward when sending. Here the deciding functions
+   (focused input, the content visible at the input's position) with fake UIA elements; the live
+   case: tests/live_tracker_tabs.py.
+Bug 2: the AI continuation stuck to the finished word ("why it" + "doesn't" → "itdoesn't"),
+   repeated the text already written, or stopped mid-word.
 
-Futtatás:
+Run:
     python tests/test_overlay_target.py
 
-API és UIA nélkül fut. Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Runs without API and UIA. Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -34,9 +34,9 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         FAILS.append(name)
 
 
-# -- 2. hiba: szövegjóslás -----------------------------------------------------------
+# -- bug 2: predictive text ---------------------------------------------------------
 def test_strip_echo() -> None:
-    print("Az ismételt szövegvég levágása (strip_echo)")
+    print("Cutting off the repeated end of the text (strip_echo)")
     cases = [
         ("tell me why it", "it doesn't work as expected", " doesn't work as expected"),
         ("a fájlokat a Dokum", "Dokumentumok mappába", "entumok mappába"),
@@ -51,9 +51,9 @@ def test_strip_echo() -> None:
     for text, out, want in cases:
         got = completer.strip_echo(text, out)
         check(f"{text[-22:]!r} + {out[:24]!r}", got == want, repr(got))
-    check("nem ismétli a szöveg végét: None", completer.strip_echo("tell me why it", "doesn't work") is None)
-    check("üres válasz: None", completer.strip_echo("tell me why it", "") is None)
-    check("kész szóra nem talál ki toldalékot, ha az nem félszó",
+    check("does not repeat the end of the text: None", completer.strip_echo("tell me why it", "doesn't work") is None)
+    check("empty answer: None", completer.strip_echo("tell me why it", "") is None)
+    check("does not invent a suffix for a finished word unless it is a half word",
           completer.strip_echo("highlight the action ", "actions for each") is None)
 
 
@@ -68,7 +68,7 @@ def _fake(text: str, stop: str = "end_turn"):
 
 
 def test_llm_complete() -> None:
-    print("AI-folytatás (llm_complete, hamis modellválasszal)")
+    print("AI continuation (llm_complete, fake model answer)")
     cfg = {"complete_model": "x", "analyze_model": "x"}
     orig = analyzer._ask_full
     try:
@@ -95,16 +95,16 @@ def test_llm_complete() -> None:
             analyzer._ask_full = fake = _fake(out, stop)
             got = completer.llm_complete(text, cfg)
             check(name, got == want, repr(got))
-        check(f"max_tokens = {completer.COMPLETE_MAX_TOKENS}, hívástípus: complete",
+        check(f"max_tokens = {completer.COMPLETE_MAX_TOKENS}, call type: complete",
               fake.calls[-1] == {"max_tokens": completer.COMPLETE_MAX_TOKENS, "kind": "complete"})
-        check("a rendszerprompt kéri az utolsó szó ismétlését", "LAST WORD" in completer.COMPLETE_SYSTEM)
+        check("the system prompt asks to repeat the last word", "LAST WORD" in completer.COMPLETE_SYSTEM)
     finally:
         analyzer._ask_full = orig
 
 
-# -- 1. és 4. hiba: célpont ---------------------------------------------------------
+# -- bugs 1 and 4: target -----------------------------------------------------------
 class FakeCtrl(SimpleNamespace):
-    """Hamis UIA-elem: típus, osztály, rect, szülő."""
+    """Fake UIA element: type, class, rect, parent."""
 
     def __init__(self, cls="", ctype="EditControl", rect=(0, 0, 0, 0), parent=None):
         l, t, r, b = rect
@@ -127,39 +127,39 @@ def _patch(fg: int, focused=None, at_point=None, root: int = HWND):
 
 
 def test_target() -> None:
-    print("Célpont: a fókuszban lévő chat, a mező helyén látható tartalom")
+    print("Target: the focused chat, the content visible at the input's position")
     real_user32, real_auto = tracker.user32, tracker.auto
     try:
-        a = FakeCtrl("messageInput_cKsPxg", rect=(78, 957, 756, 997))          # oldalsáv
-        b = FakeCtrl("messageInput_cKsPxg", rect=(743, 1025, 1422, 1065))      # szerkesztőfül
+        a = FakeCtrl("messageInput_cKsPxg", rect=(78, 957, 756, 997))          # side bar
+        b = FakeCtrl("messageInput_cKsPxg", rect=(743, 1025, 1422, 1065))      # editor tab
         T = tracker.ClaudeTracker
         _patch(HWND, focused=b)
-        check("a fókuszban lévő Claude-mező lesz az aktív chat", T._focused_input(HWND, CODE) is b)
+        check("the focused Claude input becomes the active chat", T._focused_input(HWND, CODE) is b)
         _patch(HWND, focused=FakeCtrl("monaco-editor", ctype="EditControl"))
-        check("fókusz egy kódszerkesztőn: nincs váltás", T._focused_input(HWND, CODE) is None)
+        check("focus on a code editor: no switch", T._focused_input(HWND, CODE) is None)
         _patch(HWND, focused=FakeCtrl("messageInput_x", ctype="ButtonControl"))
-        check("nem szerkesztőmező: nincs váltás", T._focused_input(HWND, CODE) is None)
+        check("not an edit box: no switch", T._focused_input(HWND, CODE) is None)
         _patch(999, focused=b)
-        check("más ablak van előtérben (pl. a saját panelünk): nincs váltás",
+        check("another window in the foreground (e.g. our own panel): no switch",
               T._focused_input(HWND, CODE) is None)
         _patch(HWND, focused=None)
-        check("nincs fókuszban lévő elem: nincs váltás", T._focused_input(HWND, CODE) is None)
+        check("no focused element: no switch", T._focused_input(HWND, CODE) is None)
 
         para = FakeCtrl("", ctype="TextControl", parent=a)
         _patch(HWND, at_point=para)
-        check("a mező helyén maga a mező (bekezdésen át): érvényes", T._input_at(a, HWND, CODE) is a)
+        check("the input itself at its position (through a paragraph): valid", T._input_at(a, HWND, CODE) is a)
         _patch(HWND, at_point=b)
-        check("a régi helyen egy MÁSIK chat mezője: arra kell váltani", T._input_at(a, HWND, CODE) is b)
+        check("ANOTHER chat's input at the old position: switch to it", T._input_at(a, HWND, CODE) is b)
         other = FakeCtrl("view-lines", ctype="GroupControl",
                          parent=FakeCtrl("editor", ctype="PaneControl"))
         _patch(HWND, at_point=other)
-        check("a régi helyen más tartalom (rejtett fül): False", T._input_at(a, HWND, CODE) is False)
+        check("other content at the old position (hidden tab): False", T._input_at(a, HWND, CODE) is False)
         _patch(HWND, at_point=para, root=555)
-        check("a saját panelünk vagy más ablak takarja: nem dönthető el (None)",
+        check("covered by our own panel or another window: undecidable (None)",
               T._input_at(a, HWND, CODE) is None)
         _patch(HWND, at_point=None)
-        check("nincs elem a ponton: None", T._input_at(a, HWND, CODE) is None)
-        check("0 méretű (eltűnt) elem: False", T._input_at(FakeCtrl("messageInput_x"), HWND, CODE) is False)
+        check("no element at the point: None", T._input_at(a, HWND, CODE) is None)
+        check("zero-size (gone) element: False", T._input_at(FakeCtrl("messageInput_x"), HWND, CODE) is False)
     finally:
         tracker.user32, tracker.auto = real_user32, real_auto
 
@@ -172,7 +172,7 @@ def main() -> int:
     if FAILS:
         print(f"{len(FAILS)} HIBA: " + "; ".join(FAILS))
         return 1
-    print("Minden ellenőrzés sikeres.")
+    print("ALL OK")
     return 0
 
 

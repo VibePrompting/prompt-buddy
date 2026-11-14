@@ -1,10 +1,10 @@
-"""A skill-ajánló egyezése és a beillesztendő szöveg (recommender.py).
+"""Matching of the skill suggestions and the text to insert (recommender.py).
 
-Futtatás:
+Run:
     python tests/test_recommender.py
 
-API és Qt nélkül; ideiglenes vault-mappával az alapjegyzethez.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Without API and Qt; with a temporary vault folder for the default note.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -53,14 +53,14 @@ def rid(prompt, surface="claude-code", skip=frozenset(), cands=None):
 
 
 def test_surface_of() -> None:
-    print("Felület")
+    print("Surface")
     check("Claude Code", r.surface_of("Claude Code (VS Code)") == "claude-code")
-    check("desktop és claude.ai", r.surface_of("Claude desktop") == r.surface_of("claude.ai") == "claude-ai")
-    check("ismeretlen / üres", r.surface_of("") == r.surface_of("Jegyzettömb") == "")
+    check("desktop and claude.ai", r.surface_of("Claude desktop") == r.surface_of("claude.ai") == "claude-ai")
+    check("unknown / empty", r.surface_of("") == r.surface_of("Jegyzettömb") == "")
 
 
 def test_match_hu_en() -> None:
-    print("Egyezés magyarul és angolul")
+    print("Matching in Hungarian and English")
     check("magyar, ragozott alakok", rid("Szeretnék egy új funkciót tervezni, van egy ötletem")
           == "superpowers:brainstorming")
     check("angol", rid("I have an idea for a new feature, let's design it") == "superpowers:brainstorming")
@@ -69,32 +69,32 @@ def test_match_hu_en() -> None:
 def test_no_noise() -> None:
     print("Nincs zaj")
     for p in ("szia", "köszi, ez jó lett", "Írj egy e-mailt a kollégámnak a holnapi meetingről"):
-        check(f"nincs ajánlás: {p!r}", rid(p) is None and rid(p, cands=DEFAULT) is None,
+        check(f"no suggestion: {p!r}", rid(p) is None and rid(p, cands=DEFAULT) is None,
               f"{rid(p)} / {rid(p, cands=DEFAULT)}")
 
 
 def test_skip_and_slash() -> None:
-    print("Elvetés és meglévő parancs")
+    print("Dismissal and an existing command")
     p = "Szeretnék egy új funkciót tervezni, van egy ötletem"
-    check("elvetett elem nem jön", rid(p, skip={"superpowers:brainstorming"}) != "superpowers:brainstorming")
-    check("/-rel kezdődő prompt: nincs", rid("/superpowers:writing-plans " + p) is None)
+    check("a dismissed item does not come", rid(p, skip={"superpowers:brainstorming"}) != "superpowers:brainstorming")
+    check("prompt starting with /: none", rid("/superpowers:writing-plans " + p) is None)
 
 
 def test_surface_filter() -> None:
-    print("Felület szerinti szűrés")
+    print("Filtering by surface")
     p = "Szeretnék egy új funkciót tervezni, van egy ötletem"
-    check("claude.ai-on plugin-skill nem", rid(p, "claude-ai") is None)
-    check("claude.ai-on szinkronizált skill igen",
+    check("no plugin skill on claude.ai", rid(p, "claude-ai") is None)
+    check("synced skill on claude.ai: yes",
           rid("Készíts egy Word dokumentumot a jelentésből", "claude-ai") == "anthropic-skills:docx")
-    check("ismeretlen felület: nincs", rid(p, "") is None)
-    check("beépített agent Claude Code-ban", rid("Keresd meg a projektben, hol van a beállítás betöltése")
+    check("unknown surface: none", rid(p, "") is None)
+    check("built-in agent in Claude Code", rid("Keresd meg a projektben, hol van a beállítás betöltése")
           == "Explore")
 
 
 def test_uninstalled_note_skipped() -> None:
-    print("Nem telepített elem")
+    print("Item not installed")
     only = r.candidates([], {"nincs:telepitve": NOTES["nincs:telepitve"]})
-    check("jegyzetben van, de nincs felfedezve → soha",
+    check("in the note but not discovered → never",
           rid("Szeretnék egy új funkciót tervezni, van egy ötletem", cands=only) is None)
 
 
@@ -110,17 +110,17 @@ def test_default_note_examples() -> None:
 
 
 def test_insert_text() -> None:
-    print("Beillesztendő szöveg")
+    print("Text to insert")
     rec = r.recommend("Szeretnék egy új funkciót tervezni, van egy ötletem", CANDS, "claude-code", set())
-    check("Claude Code, skill: /név az elejére",
+    check("Claude Code, skill: /name at the start",
           rec is not None and r.insert_text("terv X", rec, "claude-code", "hu") == "/superpowers:brainstorming terv X")
     ex = r.recommend("Keresd meg a projektben, hol van a beállítás betöltése", CANDS, "claude-code", set())
-    check("Claude Code, agent, magyar (az + magánhangzó)", ex is not None and
+    check("Claude Code, agent, Hungarian (az + vowel)", ex is not None and
           r.insert_text("Keresd meg X", ex, "claude-code", "hu") == "Használd az Explore agentet. Keresd meg X")
     check("Claude Code, agent, angol", ex is not None and
           r.insert_text("Find X", ex, "claude-code", "en") == "Use the Explore agent. Find X")
     dx = r.recommend("Készíts egy Word dokumentumot a jelentésből", CANDS, "claude-ai", set())
-    check("claude.ai, magyar (a + mássalhangzó)", dx is not None and
+    check("claude.ai, Hungarian (a + consonant)", dx is not None and
           r.insert_text("Készíts X", dx, "claude-ai", "hu") == "Használd a docx skillt. Készíts X")
     check("claude.ai, angol", dx is not None and
           r.insert_text("Make X", dx, "claude-ai", "en") == "Use the docx skill. Make X")
@@ -129,15 +129,15 @@ def test_insert_text() -> None:
 
 
 def test_label_and_why() -> None:
-    print("Felirat és magyarázat")
+    print("Label and reason")
     rec = r.recommend("Szeretnék egy új funkciót tervezni, van egy ötletem", CANDS, "claude-code", set())
     dx = r.recommend("Készíts egy Word dokumentumot a jelentésből", CANDS, "claude-ai", set())
     i18n.set_language("hu")
-    check("Claude Code: /azonosító", rec is not None and rec.label == "/superpowers:brainstorming")
-    check("magyar felületen a mikor", rec is not None and r.why(rec) == "Magyar mikor.")
-    check("claude.ai: név + skill", dx is not None and dx.label == "docx skill")
+    check("Claude Code: /id", rec is not None and rec.label == "/superpowers:brainstorming")
+    check("the mikor in the Hungarian UI", rec is not None and r.why(rec) == "Magyar mikor.")
+    check("claude.ai: name + skill", dx is not None and dx.label == "docx skill")
     i18n.set_language("en")
-    check("angol felületen a when", rec is not None and r.why(rec) == "English when.")
+    check("the when in the English UI", rec is not None and r.why(rec) == "English when.")
     i18n.set_language("hu")
 
 
@@ -145,7 +145,7 @@ def main() -> int:
     global DEFAULT
     tmp = Path(tempfile.mkdtemp(prefix="pb_rec_"))
     notes = vault.load_tool_notes(str(tmp))
-    # a teszt kedvéért minden alapjegyzetbeli elem „telepített”
+    # for this test every item of the default note is "installed"
     DEFAULT = r.candidates([Tool(i, n.kind, i.split(":")[-1], "", n.surfaces) for i, n in notes.items()
                             if not n.builtin], notes)
     test_surface_of()
@@ -157,7 +157,7 @@ def main() -> int:
     test_default_note_examples()
     test_insert_text()
     test_label_and_why()
-    print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 
 

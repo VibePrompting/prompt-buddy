@@ -1,11 +1,11 @@
-"""C) Automatikus kulcsszavak új skillekhez (kapcsolható, Haiku 5.5): analyzer.tool_keywords,
-missing_tools, fill_tool_keywords, a beállítás.
+"""C) Automatic keywords for new skills (switchable, Haiku 5.5): analyzer.tool_keywords,
+missing_tools, fill_tool_keywords, the setting.
 
-Futtatás:
+Run:
     python tests/test_tool_keywords.py
 
-API nélkül, hamis klienssel, ideiglenes beállítás-, napló- és vault-mappával.
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Without API, with a fake client, temporary settings, log and vault folders.
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ import config  # noqa: E402
 TMP = Path(tempfile.mkdtemp(prefix="pb_tkw_"))
 config.CFG_DIR = TMP / "cfg"
 config.CFG_PATH = config.CFG_DIR / "config.json"
-config.save({**config.load(), "ui_lang": "hu"})   # ezek a tesztek a magyar vault-elrendezést feltételezik
+config.save({**config.load(), "ui_lang": "hu"})   # these tests assume the Hungarian vault layout
 
 import analyzer  # noqa: E402
 import tools_catalog  # noqa: E402
@@ -77,28 +77,28 @@ CFG = {"mode": "api", "recommend_auto_keywords": True, "vault_path": ""}
 
 
 def test_request_and_result() -> None:
-    print("Kérés és eredmény")
+    print("Request and result")
     fake = FakeClient(OUT)
     note = with_client(fake, lambda: analyzer.tool_keywords(VIDEO, CFG))
     req = fake.requests[-1]
     check("Haiku 5.5, low effort", req["model"] == "claude-haiku-5-5"
           and req.get("output_config", {}).get("effort") == "low", str(req.get("output_config")))
     user = json.dumps(req["messages"], ensure_ascii=False)
-    check("a kérésben a leírás és az azonosító van", "ffmpeg" in user and "video:cut" in user)
+    check("the request contains the description and the id", "ffmpeg" in user and "video:cut" in user)
     rows = [json.loads(line) for p in usage.USAGE_DIR.glob("*.jsonl") for line in p.read_text(encoding="utf-8").splitlines()]
-    check("a költségnaplóban keywords típus", any(r["kind"] == "keywords" for r in rows), str(rows[-1:]))
-    check("ToolNote generált jelöléssel", note.id == "video:cut" and note.source == "generált"
+    check("keywords kind in the cost log", any(r["kind"] == "keywords" for r in rows), str(rows[-1:]))
+    check("ToolNote marked as generated", note.id == "video:cut" and note.source == "generált"
           and note.when_hu == "Videók vágásakor." and note.when_en == "When editing videos."
           and note.keywords[:2] == ["videó", "vágás"] and note.surfaces == CODE and note.kind == "skill", repr(note))
 
 
 def test_missing_and_limit() -> None:
-    print("Hiányzó elemek")
+    print("Missing items")
     tools = [Tool(f"x:{i}", "skill", str(i), "d", CODE) for i in range(25)]
     notes = {"x:0": vault.ToolNote(id="x:0")}
     miss = analyzer.missing_tools(tools, notes, limit=20)
     check("legfeljebb 20", len(miss) == 20, str(len(miss)))
-    check("a jegyzetben szereplő kimarad", all(t.id != "x:0" for t in miss))
+    check("an item in the note is left out", all(t.id != "x:0" for t in miss))
 
 
 def test_fill_gate() -> None:
@@ -113,27 +113,27 @@ def test_fill_gate() -> None:
                           ("offline", {**CFG, "vault_path": vp, "mode": "offline"})):
             fake = FakeClient(OUT)
             n = with_client(fake, lambda: analyzer.fill_tool_keywords(cfg))
-            check(f"{name}: nincs hívás", n == 0 and not fake.requests)
+            check(f"{name}: no call", n == 0 and not fake.requests)
         fake = FakeClient(OUT, fail=True)
         n = with_client(fake, lambda: analyzer.fill_tool_keywords({**CFG, "vault_path": vp}))
         after = (vault.root(vp) / vault.TOOLS_NOTE).read_text(encoding="utf-8")
-        check("hiba esetén nincs kivétel, a jegyzet változatlan", n == 0 and after == before)
+        check("no exception on error, the note is unchanged", n == 0 and after == before)
         fake = FakeClient(OUT)
         n = with_client(fake, lambda: analyzer.fill_tool_keywords({**CFG, "vault_path": vp}))
         after = (vault.root(vp) / vault.TOOLS_NOTE).read_text(encoding="utf-8")
         notes = vault.load_tool_notes(vp)
-        check("bekapcsolva csak az új elemre hív", n == 1 and len(fake.requests) == 1, f"{n} {len(fake.requests)}")
-        check("bekerül generált jelöléssel", "video:cut" in notes and notes["video:cut"].source == "generált")
-        check("a meglévő bejegyzések változatlanok", after.startswith(before))
+        check("turned on, it calls only for the new item", n == 1 and len(fake.requests) == 1, f"{n} {len(fake.requests)}")
+        check("added with the generated mark", "video:cut" in notes and notes["video:cut"].source == "generált")
+        check("existing entries unchanged", after.startswith(before))
         fake = FakeClient(OUT)
         n = with_client(fake, lambda: analyzer.fill_tool_keywords({**CFG, "vault_path": vp}))
-        check("másodszorra már nincs hívás", n == 0 and not fake.requests)
+        check("no call the second time", n == 0 and not fake.requests)
     finally:
         tools_catalog.cached = orig
 
 
 class SeqClient(FakeClient):
-    """Hívásonként más válasz: az első rossz (levágott JSON), a többi jó."""
+    """A different answer per call: the first is bad (truncated JSON), the rest are good."""
 
     def __init__(self, texts: list[str]) -> None:
         super().__init__(texts[0])
@@ -145,12 +145,12 @@ class SeqClient(FakeClient):
 
 
 def test_per_item_failure() -> None:
-    print("Elemenkénti hiba")
+    print("Per-item error")
     vp = str(TMP / "vault2")
     vault.ensure(vp)
     fake = FakeClient(OUT)
     with_client(fake, lambda: analyzer.tool_keywords(VIDEO, CFG))
-    check("elég kimeneti keret (a Haiku 5.5 gondolkodása is ebbe számít)",
+    check("enough output budget (Haiku 5.5's thinking counts towards it too)",
           fake.requests[-1]["max_tokens"] >= 1500, str(fake.requests[-1]["max_tokens"]))
     orig = tools_catalog.cached
     tools_catalog.cached = lambda *a, **k: [VIDEO, Tool("audio:mix", "skill", "mix", "Mix audio", CODE)]
@@ -158,7 +158,7 @@ def test_per_item_failure() -> None:
         fake = SeqClient(['{"mikor": "levágott', OUT])
         n = with_client(fake, lambda: analyzer.fill_tool_keywords({**CFG, "vault_path": vp}))
         notes = vault.load_tool_notes(vp)
-        check("egy elem hibája után a következő még sorra kerül", n == 1 and "audio:mix" in notes
+        check("after one item fails the next one still gets its turn", n == 1 and "audio:mix" in notes
               and "video:cut" not in notes, f"n={n}")
     finally:
         tools_catalog.cached = orig
@@ -176,12 +176,12 @@ def test_unreadable_note() -> None:
     except Exception as exc:  # noqa: BLE001
         ok = False
         print("   ", exc)
-    check("nem UTF-8 jegyzet: nincs kivétel, nincs hívás", ok)
+    check("note not UTF-8: no exception, no call", ok)
 
 
 def test_setting() -> None:
-    print("Beállítás")
-    check("alapból ki", config.DEFAULTS.get("recommend_auto_keywords") is False)
+    print("Setting")
+    check("off by default", config.DEFAULTS.get("recommend_auto_keywords") is False)
     from PySide6.QtWidgets import QApplication
     import app
     QApplication.instance() or QApplication([])
@@ -192,13 +192,13 @@ def test_setting() -> None:
     app.start_tool_keywords = lambda c: started.append(c)
     try:
         dlg = app.SettingsDialog(cfg)
-        check("a kapcsoló a mentett értéket mutatja", dlg.auto_keywords.currentData() is False)
-        check("a súgó megemlíti a költséget", "0,001" in dlg.auto_keywords.toolTip()
+        check("the switch shows the saved value", dlg.auto_keywords.currentData() is False)
+        check("the tooltip mentions the cost", "0,001" in dlg.auto_keywords.toolTip()
               or "0.001" in dlg.auto_keywords.toolTip(), dlg.auto_keywords.toolTip())
         dlg.auto_keywords.setCurrentIndex(dlg.auto_keywords.findData(True))
         dlg._save()
-        check("mentéskor frissül", config.load()["recommend_auto_keywords"] is True)
-        check("bekapcsoláskor egyszer elindul", len(started) == 1)
+        check("updated on save", config.load()["recommend_auto_keywords"] is True)
+        check("starts once when turned on", len(started) == 1)
     finally:
         app.start_tool_keywords = orig
 
@@ -210,7 +210,7 @@ def main() -> int:
     test_per_item_failure()
     test_unreadable_note()
     test_setting()
-    print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 
 

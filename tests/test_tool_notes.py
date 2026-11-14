@@ -1,10 +1,10 @@
-"""A skill-ajánló kulcsszó-jegyzete a vaultban (vault.py, tools_default.py).
+"""The skill suggestions keyword note in the vault (vault.py, tools_default.py).
 
-Futtatás:
+Run:
     python tests/test_tool_notes.py
 
-Ideiglenes vault-mappával fut (a valódihoz nem nyúl).
-Kilépési kód: 0 = minden ellenőrzés sikeres, 1 = volt hiba.
+Runs with a temporary vault folder (the real one is not touched).
+Exit code: 0 = all checks passed, 1 = at least one failed.
 """
 
 from __future__ import annotations
@@ -73,42 +73,42 @@ def note_path(tmp: Path) -> Path:
 
 
 def test_ensure_creates_note() -> None:
-    print("Létrehozás")
+    print("Creation")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
-    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
+    (tmp / vault.HU.root).mkdir()   # Hungarian vault layout
     vault.ensure(str(tmp))
     p = note_path(tmp)
-    check("a jegyzet létrejön", p.exists())
+    check("the note is created", p.exists())
     p.write_text(SAMPLE, encoding="utf-8")
     vault.ensure(str(tmp))
-    check("meglévő jegyzetet nem ír felül", p.read_text(encoding="utf-8") == SAMPLE)
+    check("an existing note is not overwritten", p.read_text(encoding="utf-8") == SAMPLE)
 
 
 def test_parse_and_bad_lines() -> None:
-    print("Beolvasás")
+    print("Reading")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
-    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
+    (tmp / vault.HU.root).mkdir()   # Hungarian vault layout
     vault.ensure(str(tmp))
     note_path(tmp).write_text(SAMPLE, encoding="utf-8")
     notes = vault.load_tool_notes(str(tmp))
     b = notes.get("superpowers:brainstorming")
-    check("bejegyzés beolvasva", b is not None and b.kind == "skill" and b.surfaces == frozenset({"claude-code"})
+    check("entry read", b is not None and b.kind == "skill" and b.surfaces == frozenset({"claude-code"})
           and b.when_hu.startswith("Új funkció") and b.when_en.startswith("Before") and b.source == "kézi"
           and b.keywords[:2] == ["terv", "ötlet"] and "új funkció" in b.keywords, repr(b))
     d = notes.get("anthropic-skills:docx")
-    check("felület: mind → mindkét felület", d is not None and d.surfaces == frozenset({"claude-code", "claude-ai"}))
+    check("felület: mind → both surfaces", d is not None and d.surfaces == frozenset({"claude-code", "claude-ai"}))
     e = notes.get("Explore")
-    check("beépített: igen", e is not None and e.builtin and e.kind == "agent")
+    check("beépített: igen (builtin)", e is not None and e.builtin and e.kind == "agent")
     h = notes.get("hibas")
-    check("hibás sorok mellett is betöltődik", h is not None and h.keywords == [] and h.when_hu.startswith("Ettől"),
+    check("loads despite broken lines", h is not None and h.keywords == [] and h.when_hu.startswith("Ettől"),
           repr(h))
-    check("alapértékek: kézi, nem beépített", b is not None and not b.builtin)
+    check("defaults: manual, not built in", b is not None and not b.builtin)
 
 
 def test_append() -> None:
-    print("Hozzáfűzés")
+    print("Appending")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
-    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
+    (tmp / vault.HU.root).mkdir()   # Hungarian vault layout
     vault.ensure(str(tmp))
     note_path(tmp).write_text(SAMPLE, encoding="utf-8")
     vault.append_tool_notes(str(tmp), [
@@ -116,37 +116,37 @@ def test_append() -> None:
         vault.ToolNote(id="uj:ketto", kind="command", keywords=["kettő"], source="generált"),
         vault.ToolNote(id="superpowers:brainstorming", keywords=["felülírás"], source="generált")])
     text = note_path(tmp).read_text(encoding="utf-8")
-    check("a meglévő tartalom változatlan", text.startswith(SAMPLE))
+    check("existing content unchanged", text.startswith(SAMPLE))
     notes = vault.load_tool_notes(str(tmp))
-    check("az újak visszaolvashatók, generált jelöléssel",
+    check("the new ones read back, marked as generated",
           notes.get("uj:egy") is not None and notes["uj:egy"].source == "generált"
           and notes["uj:egy"].keywords == ["egy", "one"] and notes.get("uj:ketto") is not None
           and notes["uj:ketto"].kind == "command")
-    check("meglévő azonosítót nem ír újra", text.count("## superpowers:brainstorming") == 1
+    check("an existing id is not written again", text.count("## superpowers:brainstorming") == 1
           and "felülírás" not in text)
 
 
 def test_default_note_complete() -> None:
     print("Az alapjegyzet teljes")
     tmp = Path(tempfile.mkdtemp(prefix="pb_tnotes_"))
-    (tmp / vault.HU.root).mkdir()   # magyar vault-elrendezés
+    (tmp / vault.HU.root).mkdir()   # Hungarian vault layout
     vault.ensure(str(tmp))
     notes = vault.load_tool_notes(str(tmp))
     want = ([f"superpowers:{s}" for s in SUPERPOWERS] + ["frontend-design:frontend-design"]
             + [f"anthropic-skills:{s}" for s in SYNCED] + list(BUILTIN_CMDS) + list(BUILTIN_AGENTS))
     missing = [w for w in want if w not in notes]
-    check("minden várt elem szerepel", not missing, str(missing))
+    check("every expected item is present", not missing, str(missing))
     weak = [n.id for n in notes.values()
             if not (n.when_hu and n.when_en and len(n.keywords) >= 4
                     and any(lang.detect(k) == "hu" or any(c in k for c in "áéíóöőúüű") for k in n.keywords)
                     and any(k.isascii() for k in n.keywords))]
-    check("mindegyiknek van mikor/when és ≥4 vegyes nyelvű kulcsszava", not weak, str(weak))
-    check("a szinkronizált skillek mindkét felületen",
+    check("each has mikor/when and ≥4 keywords in mixed languages", not weak, str(weak))
+    check("synced skills on both surfaces",
           all(notes[f"anthropic-skills:{s}"].surfaces == frozenset({"claude-code", "claude-ai"})
               for s in SYNCED if f"anthropic-skills:{s}" in notes))
-    check("a beépítettek jelölve", all(notes[i].builtin for i in BUILTIN_CMDS + BUILTIN_AGENTS if i in notes))
-    check("beépített agentek típusa agent", all(notes[i].kind == "agent" for i in BUILTIN_AGENTS if i in notes))
-    check("beépített parancsok típusa command", all(notes[i].kind == "command" for i in BUILTIN_CMDS if i in notes))
+    check("built-ins are marked", all(notes[i].builtin for i in BUILTIN_CMDS + BUILTIN_AGENTS if i in notes))
+    check("built-in agents have type agent", all(notes[i].kind == "agent" for i in BUILTIN_AGENTS if i in notes))
+    check("built-in commands have type command", all(notes[i].kind == "command" for i in BUILTIN_CMDS if i in notes))
     check("frontmatter: utmutato", "tipus: utmutato" in tools_default.DEFAULT_TOOLS_NOTE)
 
 
@@ -155,7 +155,7 @@ def main() -> int:
     test_parse_and_bad_lines()
     test_append()
     test_default_note_complete()
-    print("\n" + ("MINDEN OK" if not FAILS else f"{len(FAILS)} HIBA: {FAILS}"))
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 
 
