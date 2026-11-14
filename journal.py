@@ -81,7 +81,7 @@ def set_score(s: dict, text: str, res: dict, latency_ms: int) -> None:
 
 
 def add_edit(s: dict, level: int, edit: dict, status: str) -> None:
-    """Outcome of an automatic fix: "elfogadva" / "elvetve" (for learning: category x level)."""
+    """Outcome of an automatic fix: "elfogadva" / "elvetve" (for learning: category × level)."""
     s.setdefault("edits", []).append({"level": level, "op": edit["op"], "category": edit["category"],
                                       "find": edit["find"], "replace": edit["replace"],
                                       "status": status, "t": _now()})

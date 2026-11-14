@@ -16,7 +16,7 @@ DEFAULTS = {
     "mode": "api",                       # "api" | "offline"
     "analyze_model": "claude-haiku-4-5",
     "rewrite_model": "claude-sonnet-5-5",
-    "questions_model": "claude-haiku-5-5",  # 2026-11-12 measurement: better and about 6x cheaper than Haiku 4.5
+    "questions_model": "claude-haiku-5-5",  # 2026-11-12 measurement: better and about 6× cheaper than Haiku 4.5
     "pause_ms": 1000,                    # typing pause before the analysis
     "min_chars": 20,
     "fix_level": 2,                      # automatic fixes: 0 off … 4 comprehensive

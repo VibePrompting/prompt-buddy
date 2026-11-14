@@ -1,6 +1,6 @@
 """The questions' own model (cost reduction step 2, 2026-11-12).
 
-In the measurement Haiku 5.5 was better and about 6x cheaper than Haiku 4.5 for questions, but 10
+In the measurement Haiku 5.5 was better and about 6× cheaper than Haiku 4.5 for questions, but 10
 out of 38 times it hit the 700-token limit (truncated answer, no questions). This test pins:
   - questions use `questions_model`, falling back to `analyze_model`;
   - scoring still runs on `analyze_model`;

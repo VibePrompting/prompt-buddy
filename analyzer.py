@@ -128,7 +128,7 @@ LEVEL_NAMES_EN = {0: "Off", 1: "Polish", 2: "Clarify", 3: "Structure", 4: "Compr
 BUDGET_FLOOR = {1: 60, 2: 260}   # characters: on a short prompt this much change always fits
 MAX_FIND_WORDS = 12              # on levels 1-2 one replacement may touch at most this many words
 # Rewrite: long (e.g. loop) prompts must not be cut off either. Before 2026-10-20 it was 3000, and nothing
-# showed the truncation. 16,000 is the recommended ceiling for a non-streamed request; the longer
+# showed the truncation. 16000 is the recommended ceiling for a non-streamed request; the longer
 # response time needs its own timeout (the client's 45 s may be too short).
 REWRITE_MAX_TOKENS = 16000
 REWRITE_TIMEOUT_S = 180.0

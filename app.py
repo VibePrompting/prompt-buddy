@@ -134,7 +134,7 @@ class SuggestionBubble(QFrame):
 COMPLETE_PAUSE_MS = 350      # typing pause before the AI continuation (Haiku ~1 s)
 # The expensive round (questions + blue suggestions) runs less often than scoring: until 2026-11-12
 # it restarted after every 1 s pause, and the next keystroke threw away the result of about two
-# thirds of the paid calls. Now only after a longer pause, and only on a substantive change.
+# thirds of the paid calls. Now only after a longer pause, and only on a substantive change (substantive_change).
 DEEP_PAUSE_MS = 2500
 DEEP_MIN_WORDS = 8           # this many new or changed words is a substantive change
 COMPLETE_MIN_CHARS = 8       # no AI continuation below this much text
@@ -2063,7 +2063,7 @@ class InputPanel(QWidget):
         else:
             # personal n-gram: finishing the word from the context + a certain phrase continuation
             self._set_ghost(self.vocab.predict(text), text, "local")
-        # AI only if there is no longer followed ghost (cost) and there is enough text
+        # AI only if no longer ghost is already being followed (cost) and there is enough text
         # no AI after sentence-ending punctuation (? ! .): there the model tends to answer the question
         # instead of continuing it (2026-10-13: "…adatokkal? ⟨Igen, de ellenőrizd…⟩")
         ended = text.rstrip().endswith(("?", "!", "."))

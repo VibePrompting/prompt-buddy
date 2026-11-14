@@ -1,7 +1,7 @@
 """Runs the Jev test set on the real Jev AND on Claude Haiku, compared.
 
 Both keys are needed (set in Settings, or ANTHROPIC_API_KEY / TYPESAFE_API_KEY).
-Costs a few cents (about 50 prompts x 2 models). The report:
+Costs a few cents (about 50 prompts × 2 models). The report:
   %APPDATA%\\PromptBuddy\\jev_osszevetes.md  (and on the console)
 
 Run:  python tests/compare_jev.py            # the full set
