@@ -210,3 +210,28 @@ def ask_openai(model: str, system: str, user: str, max_tokens: int, schema: dict
         raise AnalysisError(tr("e_refusal"))
     content = message.get("content")
     return (content if isinstance(content, str) else "").strip(), stop
+
+
+# -- connection test (Settings) ----------------------------------------------------
+def ping(provider: str, cfg: dict, key: str | None = None, base_url: str | None = None) -> tuple[bool, str]:
+    """One tiny call with the scoring model shown in Settings. key / base_url: the typed values,
+    tried without saving them. -> (ok, message for the user)."""
+    model = cfg.get("analyze_model") or config.PRESETS[provider]["analyze_model"]
+    t0 = time.time()
+    try:
+        if provider == "anthropic":
+            key = key or config.get_api_key("anthropic")
+            if not key:
+                raise AnalysisError(tr("e_no_key"), fatal=True)
+            import anthropic
+            client = anthropic.Anthropic(api_key=key, timeout=15.0, max_retries=0)
+            ask_anthropic(lambda: client, model, "Reply with OK.", "OK?", 16, None, None, None,
+                          "test", "")
+        else:
+            ask_openai(model, "Reply with OK.", "OK?", 16, None, None, 15.0, "test", "",
+                       key=key, base_url=base_url)
+    except AnalysisError as exc:
+        return False, redact(str(exc), key)
+    except Exception as exc:          # noqa: BLE001 - a test button must never crash the dialog
+        return False, redact(tr("s_failed", err=exc), key)
+    return True, tr("s_llm_ok", model=model, ms=f"{(time.time() - t0) * 1000:.0f}")

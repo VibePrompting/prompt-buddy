@@ -39,6 +39,7 @@ import modes
 import weekly
 from learner import Learner
 import promptlog
+import providers
 import recommender
 import relevance
 import saved
@@ -358,8 +359,31 @@ class SettingsDialog(QDialog):
         self.mode.addItem(t("s_mode_api"), "api")
         self.mode.addItem(t("s_mode_offline"), "offline")
         self.mode.setCurrentIndex(0 if cfg["mode"] == "api" else 1)
+        # AI provider: its key, base URL (OpenAI or compatible) and the model per task
+        self._llm_prov = cfg.get("llm_provider", "anthropic")
+        if self._llm_prov not in config.PRESETS:
+            self._llm_prov = "anthropic"
+        self._models_seen: dict[str, dict] = {}   # provider -> models shown, kept while switching
+        self.llm = QComboBox()
+        self.llm.addItem(t("s_llm_anthropic"), "anthropic")
+        self.llm.addItem(t("s_llm_openai"), "openai")
+        self.llm.setCurrentIndex(max(0, self.llm.findData(self._llm_prov)))
+        self.llm.setToolTip(t("s_llm_tip"))
         self.key = QLineEdit(echoMode=QLineEdit.Password)
-        self.key.setPlaceholderText(t("s_key_set") if config.get_api_key() else "sk-ant-…")
+        self.base_url = QLineEdit(cfg.get("openai_base_url") or config.DEFAULTS["openai_base_url"])
+        self.base_url.setToolTip(t("s_base_url_tip"))
+        self.llm_test = QPushButton(t("s_llm_test"))
+        self.llm_status = QLabel("")
+        self.llm_status.setWordWrap(True)
+        self.llm_test.clicked.connect(self._test_llm)
+        self.models: dict[str, QComboBox] = {}
+        for k in config.MODEL_KEYS:
+            box = QComboBox()
+            box.setEditable(True)        # free text: a compatible endpoint has its own model names
+            box.setToolTip(t("s_models_tip"))
+            self.models[k] = box
+        self._fill_models({k: cfg.get(k) or config.PRESETS[self._llm_prov][k] for k in config.MODEL_KEYS})
+        self.llm.currentIndexChanged.connect(lambda _i: self._switch_provider(self.llm.currentData()))
         self.vault = QLineEdit(cfg["vault_path"])
         self.glow = QComboBox()
         self.glow.addItem(t("on"), True)
@@ -412,7 +436,15 @@ class SettingsDialog(QDialog):
         form.addRow(t("s_theme"), self.theme_combo)
         form.addRow(t("s_dark"), self.dark)
         form.addRow(t("s_mode"), self.mode)
+        form.addRow(t("s_llm"), self.llm)
         form.addRow(t("s_key"), self.key)
+        form.addRow(t("s_base_url"), self.base_url)
+        form.addRow(self.llm_test, self.llm_status)
+        models_head = QLabel(t("s_models"))
+        models_head.setToolTip(t("s_models_tip"))
+        form.addRow(models_head)
+        for k in config.MODEL_KEYS:
+            form.addRow(t("s_m_" + k.removesuffix("_model")), self.models[k])
         form.addRow(t("s_provider"), self.provider)
         form.addRow(t("s_jev_key"), self.jev_key)
         form.addRow(self.jev_test, self.jev_status)
@@ -431,6 +463,74 @@ class SettingsDialog(QDialog):
         open_log.clicked.connect(self._open_log)
         form.addRow(open_log)
         form.addRow(save)
+        self._form = form
+        self._show_provider()
+
+    # -- AI provider and models ------------------------------------------------
+    MODEL_CHOICES = {
+        "anthropic": ("claude-haiku-4-5", "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"),
+        "openai": ("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.2-astra"),
+    }
+
+    def _fill_models(self, chosen: dict) -> None:
+        """The provider's recommended models in every task box, `chosen` selected (or typed)."""
+        for k, box in self.models.items():
+            box.blockSignals(True)
+            box.clear()
+            for m in self.MODEL_CHOICES[self._llm_prov]:
+                price = usage.price_of(m)
+                box.addItem(m)
+                if price:
+                    box.setItemData(box.count() - 1, t("s_model_price", inp=price[0], out=price[1]),
+                                    Qt.ToolTipRole)
+            box.setEditText(chosen.get(k) or config.PRESETS[self._llm_prov][k])
+            box.blockSignals(False)
+
+    def _shown_models(self) -> dict:
+        return {k: box.currentText().strip() or config.PRESETS[self._llm_prov][k]
+                for k, box in self.models.items()}
+
+    def _switch_provider(self, provider: str) -> None:
+        """Keeps what was shown for the old provider and loads the new one's models: the ones
+        shown earlier in this dialog, else the saved ones, else the recommended presets."""
+        if provider == self._llm_prov or provider not in config.PRESETS:
+            return
+        self._models_seen[self._llm_prov] = self._shown_models()
+        self._llm_prov = provider
+        saved = (self.cfg.get("provider_models") or {}).get(provider)
+        if not saved and self.cfg.get("llm_provider", "anthropic") == provider:
+            saved = {k: self.cfg.get(k) for k in config.MODEL_KEYS}
+        self._fill_models(self._models_seen.get(provider) or saved or config.PRESETS[provider])
+        self.key.clear()
+        self.llm_status.setText("")
+        self._show_provider()
+
+    def _show_provider(self) -> None:
+        openai = self._llm_prov == "openai"
+        has_key = bool(config.get_api_key(self._llm_prov))
+        self.key.setPlaceholderText(t("s_key_set") if has_key else ("sk-…" if openai else "sk-ant-…"))
+        self._form.setRowVisible(self.base_url, openai)
+
+    def _needs_key(self) -> bool:
+        """OpenAI's own endpoint and Anthropic need a key; a local compatible endpoint may not."""
+        if self._llm_prov == "anthropic":
+            return True
+        return providers._is_openai(self.base_url.text().strip() or config.DEFAULTS["openai_base_url"])
+
+    def _test_llm(self) -> None:
+        """Key and connection test with the scoring model shown; a typed key is tried without
+        being saved (nothing is stored before Save)."""
+        typed = self.key.text().strip() or None
+        self.llm_status.setText(t("s_testing"))
+        QApplication.processEvents()
+        cfg = {**self.cfg, **self._shown_models()}
+        base = self.base_url.text().strip() or None if self._llm_prov == "openai" else None
+        try:
+            ok, msg = providers.ping(self._llm_prov, cfg, key=typed, base_url=base)
+        except Exception as exc:          # noqa: BLE001 - the dialog must not crash
+            ok, msg = False, t("s_failed", err=exc)
+        self.llm_status.setStyleSheet(f"color: {GREEN if ok else RED};")
+        self.llm_status.setText(("✓ " if ok else "⚠ ") + msg)
 
     def _restyle(self) -> None:
         self.setStyleSheet(theme.dialog_sheet(theme.current()) if theme.is_dark() else "")
@@ -523,6 +623,21 @@ class SettingsDialog(QDialog):
             self.jev_status.setStyleSheet(f"color: {RED};")
             self.jev_status.setText(t("s_jev_needs_key"))
             return
+        prov = self._llm_prov
+        typed_key = self.key.text().strip()
+        # a new provider without its key would only produce errors; Claude keeps the old rule
+        # (Save worked without a key before, e.g. to set the key later or to stay offline)
+        if (prov != "anthropic" and self.mode.currentData() == "api" and not typed_key
+                and self._needs_key() and not config.get_api_key(prov)):
+            self.llm_status.setStyleSheet(f"color: {RED};")
+            self.llm_status.setText(t("s_llm_needs_key"))
+            return
+        shown = self._shown_models()
+        self.cfg["llm_provider"] = prov
+        if prov == "openai":
+            self.cfg["openai_base_url"] = self.base_url.text().strip() or config.DEFAULTS["openai_base_url"]
+        self.cfg.update(shown)
+        self.cfg["provider_models"] = {**(self.cfg.get("provider_models") or {}), prov: shown}
         self.cfg["mode"] = self.mode.currentData()
         self.cfg["ui_lang"] = self.ui_lang.currentData()
         self.cfg["panel_theme"] = self.theme_combo.currentData()
@@ -539,9 +654,9 @@ class SettingsDialog(QDialog):
         if turned_on:              # once when turned on, not only at the next startup
             start_tool_keywords(self.cfg)
         config.save(self.cfg)
-        if self.key.text().strip():
+        if typed_key:
             try:
-                config.set_api_key(self.key.text().strip())
+                config.set_api_key(typed_key, prov)
             except Exception as exc:
                 self.key.setText("")
                 self.key.setPlaceholderText(t("s_key_save_failed", err=exc))

@@ -253,19 +253,49 @@ _S: dict[str, tuple[str, str]] = {
                     "Interface language. Questions, suggestions and the rewrite follow the "
                     "prompt's language; the vault notes stay in the language the vault was created in."),
     "s_mode": ("Mód", "Mode"),
-    "s_mode_api": ("Claude API (Haiku elemzés, Sonnet újraírás)", "Claude API (Haiku analysis, Sonnet rewrite)"),
+    "s_mode_api": ("AI (online, a választott szolgáltatóval)", "AI (online, with the chosen provider)"),
     "s_mode_offline": ("Offline (Kérdésbank-kulcsszavak, AI nélkül)", "Offline (question bank keywords, no AI)"),
-    "s_key": ("Anthropic API-kulcs", "Anthropic API key"),
+    "s_llm": ("AI-szolgáltató", "AI provider"),
+    "s_llm_anthropic": ("Claude (Anthropic)", "Claude (Anthropic)"),
+    "s_llm_openai": ("OpenAI vagy kompatibilis", "OpenAI or compatible"),
+    "s_llm_tip": ("Ki végzi a Prompt Buddy AI-munkáját (pontozás, kérdések, javítások, átírás, "
+                  "prediktív szöveg). Független attól, hogy Claude vagy ChatGPT fölött dolgozol.",
+                  "Who does Prompt Buddy's AI work (scoring, questions, fixes, rewrite, predictive "
+                  "text). Independent of whether you work on top of Claude or ChatGPT."),
+    "s_key": ("API-kulcs", "API key"),
     "s_key_set": ("(megadva – hagyd üresen, ha nem változtatod)", "(set – leave empty to keep it)"),
+    "s_base_url": ("Bázis-URL", "Base URL"),
+    "s_base_url_tip": ("Az OpenAI-é: https://api.openai.com/v1. Más OpenAI-kompatibilis végpont is "
+                       "megadható (pl. OpenRouter, vagy helyi Ollama: http://localhost:11434/v1; "
+                       "helyi végponthoz nem kell kulcs).",
+                       "OpenAI's: https://api.openai.com/v1. Any other OpenAI-compatible endpoint "
+                       "works too (e.g. OpenRouter, or a local Ollama: http://localhost:11434/v1; "
+                       "a local endpoint needs no key)."),
+    "s_llm_test": ("Kapcsolat tesztelése", "Test connection"),
+    "s_llm_ok": ("Rendben ({model}, {ms} ms)", "OK ({model}, {ms} ms)"),
+    "s_llm_needs_key": ("⚠ Ehhez a szolgáltatóhoz add meg az API-kulcsot.",
+                        "⚠ Enter the API key for this provider."),
+    "s_models": ("Modellek feladatonként", "Models per task"),
+    "s_models_tip": ("Választhatsz a listából, vagy beírhatsz más modellnevet (kompatibilis "
+                     "végpontnál). A két szolgáltató modelljei külön tárolódnak.",
+                     "Pick from the list or type another model name (for a compatible endpoint). "
+                     "The two providers' models are kept separately."),
+    "s_model_price": ("{inp} / {out} $ millió tokenenként (be / ki)",
+                      "${inp} / ${out} per million tokens (in / out)"),
+    "s_m_analyze": ("Pontozás, 1. szintű javítás", "Scoring, level-1 fixes"),
+    "s_m_questions": ("Tisztázó kérdések", "Clarifying questions"),
+    "s_m_rewrite": ("Javítás 2. szinttől, átírás", "Fixes from level 2, rewrite"),
+    "s_m_complete": ("Prediktív szöveg", "Predictive text"),
+    "s_m_keywords": ("Skill-kulcsszavak", "Skill keywords"),
     "s_provider": ("Pontozás szolgáltatója", "Scoring provider"),
-    "s_prov_haiku": ("Claude Haiku 4.5 (alapértelmezett)", "Claude Haiku 4.5 (default)"),
-    "s_prov_jev": ("Jev (TypeSafe), hibánál Haiku", "Jev (TypeSafe), Haiku on error"),
-    "s_prov_cmp": ("Összevetés: a Haiku látszik, a Jev csak naplózódik",
-                   "Compare: Haiku shown, Jev only logged"),
+    "s_prov_haiku": ("A fenti pontozó modell (alapértelmezett)", "The scoring model above (default)"),
+    "s_prov_jev": ("Jev (TypeSafe), hibánál a pontozó modell", "Jev (TypeSafe), the scoring model on error"),
+    "s_prov_cmp": ("Összevetés: a pontozó modell látszik, a Jev csak naplózódik",
+                   "Compare: the scoring model is shown, Jev only logged"),
     "s_prov_tip": ("Melyik modell pontozza a promptot. A kérdéseket, javításokat és az átírást "
-                   "mindig a Claude írja.",
+                   "mindig a fenti modellek írják.",
                    "Which model scores the prompt. Questions, fixes and the rewrite are always "
-                   "written by Claude."),
+                   "written by the models above."),
     "s_jev_key": ("TypeSafe (Jev) API-kulcs", "TypeSafe (Jev) API key"),
     "s_jev_ph": ("TypeSafe API-kulcs", "TypeSafe API key"),
     "s_jev_test": ("Kapcsolat tesztelése", "Test connection"),
