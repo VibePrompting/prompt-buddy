@@ -22,5 +22,9 @@
   "ui_lang": "en",
   "target_modes": {},
   "panel_theme": "dawn_glass",
-  "dark_mode": false
+  "dark_mode": false,
+  "llm_provider": "anthropic",
+  "openai_base_url": "https://api.openai.com/v1",
+  "keywords_model": "claude-haiku-5-5",
+  "provider_models": {}
 }

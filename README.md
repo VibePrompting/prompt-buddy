@@ -2,13 +2,16 @@
 
 **English** · [Magyar](README.hu.md)
 
-A personal prompt assistant for Windows. It sits on top of Claude's input box and helps you write
-better prompts while you type: it scores your prompt, asks clarifying questions, proposes targeted
-fixes, completes your sentence, and suggests the Claude Code skills, agents and commands you have
-installed. It works in English and Hungarian.
+A personal prompt assistant for Windows. It sits on top of the input box of Claude or ChatGPT and
+helps you write better prompts while you type: it scores your prompt, asks clarifying questions,
+proposes targeted fixes, completes your sentence, and (in Claude Code) suggests the skills, agents
+and commands you have installed. It works in English and Hungarian.
 
-Prompt Buddy does **not** modify the Claude apps. It places its own transparent panel over Claude's
-input box and pastes the finished prompt from there.
+Its own AI work runs on the provider you choose: **Claude (Anthropic)** or **OpenAI**, or any
+**OpenAI-compatible** endpoint (OpenRouter, a local Ollama …), with the model you pick per task.
+
+Prompt Buddy does **not** modify the Claude or ChatGPT apps. It places its own transparent panel
+over the app's input box and pastes the finished prompt from there.
 
 > **Status:** personal project under active development. Tested on Windows with Python 3.14 only.
 
@@ -40,16 +43,20 @@ input box and pastes the finished prompt from there.
 | Claude desktop app (Windows) | works |
 | Claude Code in VS Code | works |
 | claude.ai in a browser (Chrome, Edge, Firefox…) | works, less tested |
+| ChatGPT desktop app (Windows) | works |
+| chatgpt.com in a browser | works, less tested |
 
-Prompt Buddy follows the input box through Windows UI Automation. When the Claude window moves or
-resizes, the panel moves with it.
+Prompt Buddy follows the input box through Windows UI Automation. When the window moves or
+resizes, the panel moves with it. The surface and the AI provider are independent: you can, for
+example, write for ChatGPT with Claude doing the analysis, or the other way round.
 
 ## Features
 
 ### Scoring
 After a short pause in typing (1 second by default), the prompt gets a score from 0 to 100 on four
-criteria: goal, context, specificity and format. Claude Haiku does the scoring. Optionally, the
-TypeSafe **Jev** model can score instead, or both can run side by side (see [Settings](#settings)).
+criteria: goal, context, specificity and format. The scoring model of your provider does it
+(Claude Haiku or OpenAI GPT-6 Luna by default). Optionally, the TypeSafe **Jev** model can score
+instead, or both can run side by side (see [Settings](#settings)).
 
 ### Clarifying questions
 Prompt Buddy asks about what is missing from the prompt (for example: who it is for, what format you
@@ -69,8 +76,8 @@ While you type, a faint grey continuation appears after the cursor. **Tab** acce
 sources: your own vocabulary (local, free, works offline) and, optionally, AI sentence completion.
 
 ### Skill, agent and command suggestions
-While you type, a line below the input box suggests a matching **installed** Claude Code skill, agent
-or command, with a one-line reason (for example the brainstorming skill when you plan an idea, or a
+On the Claude surfaces, while you type, a line below the input box suggests a matching **installed**
+Claude Code skill, agent or command, with a one-line reason (for example the brainstorming skill when you plan an idea, or a
 debugging skill when you chase a bug).
 
 - **Ctrl+Space** inserts it. In Claude Code it goes at the start of the prompt as `/id`; in claude.ai
@@ -78,8 +85,9 @@ debugging skill when you chase a bug).
 - **Ctrl+Shift+Space** dismisses it. A dismissed item is not suggested again for that prompt.
 - It runs locally, with **no API cost**. The keywords live in your vault, in the `Skill suggestions.md`
   note, and you can edit them.
-- Optional: for a newly installed skill, Claude Haiku 5.5 writes the keywords automatically
-  (about $0.001 per item).
+- Optional: for a newly installed skill, the "skill keywords" model writes the keywords
+  automatically (Claude Haiku 5.5: about $0.001 per item).
+- These suggestions are Claude-specific and do not appear on ChatGPT.
 
 ### Full rewrite
 The **Rewrite** button rewrites the whole prompt based on your answers and the selected mode. The
@@ -106,7 +114,8 @@ it uses them. It remembers the mode you last used on each surface.
 ### Context cards
 Notes in the vault's `Context/` folder ("About me", "About Prompt Buddy", and one card per
 project) are passed to the model, so questions and suggestions fit you and
-your project. In the Claude desktop app Prompt Buddy detects the active project and uses its card.
+your project. In the Claude desktop app and on claude.ai Prompt Buddy detects the active project
+and uses its card.
 
 ### Saved prompts
 The **Saved** tab lists all your earlier prompts. Prompt Buddy recommends the most relevant ones
@@ -114,7 +123,7 @@ The **Saved** tab lists all your earlier prompts. Prompt Buddy recommends the mo
 
 ### Log, feedback and learning
 - Every session goes to a local log (`%APPDATA%\PromptBuddy\naplo\`).
-- After you send a prompt, the panel asks how Claude's answer was (good / so-so / I had to ask again).
+- After you send a prompt, the panel asks how the answer was (good / so-so / I had to ask again).
 - Prompt Buddy learns from the log: suggestion types you often reject are shown less often.
 - Optionally, every prompt is also written to a daily note in your vault (`Prompt log/`). Prompts
   tagged **#private** (or **#privát**) are never written there.
@@ -145,8 +154,13 @@ suggestions work offline too.
 
 - **Windows 10 or 11.** Prompt Buddy uses Windows UI Automation and does not run on other systems.
 - **Python 3.14.** Tested on this version; older versions have not been tried.
-- **An Anthropic API key** for the AI features (scoring, questions, suggestions, rewrite). Without a
-  key only offline mode works. You can get a key at <https://console.anthropic.com>.
+- **An API key for the AI features** (scoring, questions, suggestions, rewrite), one of:
+  - an **Anthropic** key (<https://console.anthropic.com>), or
+  - an **OpenAI** key (<https://platform.openai.com>), or
+  - any **OpenAI-compatible** endpoint (OpenRouter, Groq …); a local one such as Ollama needs no key.
+
+  Without any of these only offline mode works. Prompt Buddy's API use is billed by the provider;
+  a ChatGPT Plus subscription does not include it.
 - **An Obsidian vault folder** (recommended). A plain folder works too; Obsidian itself is optional.
 - Optional: a TypeSafe API key for the Jev scorer.
 
@@ -190,7 +204,9 @@ not start a second copy.
 
 1. After start, the Prompt Buddy icon appears in the system tray (next to the clock).
 2. Right-click it → **Settings**.
-3. Enter your **Anthropic API key**. It is stored in the Windows Credential Manager, never in a file.
+3. Choose the **AI provider** (Claude or OpenAI / compatible) and enter its **API key**. It is
+   stored in the Windows Credential Manager, never in a file. **Test connection** checks it with one
+   tiny call. Check or change the **model per task**.
 4. Choose your **Obsidian vault folder**. Prompt Buddy creates a `Prompt Buddy` folder in it with
    the starter notes; it never overwrites an existing file.
 5. Pick the interface language, the theme and the other options, then click **Save**.
@@ -201,18 +217,19 @@ its own file on first start.
 
 ## Usage
 
-1. Open the Claude desktop app, Claude Code in VS Code, or claude.ai.
-2. A small **ghost** figure appears next to Claude's input box. Click it to open the panel, right
-   over Claude's input box.
+1. Open the Claude desktop app, Claude Code in VS Code, claude.ai, the ChatGPT desktop app or
+   chatgpt.com.
+2. A small **ghost** figure appears next to the input box. Click it to open the panel, right
+   over the input box.
 3. Type your prompt in the panel. After a short pause you get:
    - the **score** (bottom right),
    - the **questions** (collapsible row),
    - **blue suggestions** and **ghost text**,
    - the **suggestion line** below the input box, if a skill or command fits.
 4. Accept what you like (Tab, Ctrl+Space), answer questions, or ask for a **Rewrite**.
-5. **Ctrl+Enter** sends the prompt to Claude. **Esc** only pastes it into Claude's input box,
-   without sending.
-6. After Claude answers, the panel asks how the answer was. Prompt Buddy learns from this feedback.
+5. **Ctrl+Enter** sends the prompt. **Esc** only pastes it into the app's input box, without
+   sending.
+6. After the answer, the panel asks how it was. Prompt Buddy learns from this feedback.
 
 Tray icon menu: **Settings**, **Weekly summary (this week so far)**, **Quit**.
 
@@ -220,8 +237,8 @@ Tray icon menu: **Settings**, **Weekly summary (this week so far)**, **Quit**.
 
 | Key | What it does |
 |---|---|
-| Ctrl+Enter | send the prompt to Claude |
-| Esc | paste into Claude's input box without sending |
+| Ctrl+Enter | send the prompt (Claude or ChatGPT) |
+| Esc | paste into the app's input box without sending |
 | Tab | ghost text: next word; without ghost text: accept the blue suggestion |
 | Tab, Tab (quickly) | accept the whole ghost text |
 | Ctrl+→ | next word of the ghost text |
@@ -238,9 +255,11 @@ In the ⚙ window (or in `config.json`):
 
 | Setting | `config.json` key | Default | Description |
 |---|---|---|---|
-| Mode | `mode` | `api` | `api`: Claude API; `offline`: no AI, uses the question bank |
-| Anthropic API key | – | – | stored in Windows Credential Manager |
-| Scoring provider | `score_provider` | `haiku` | `haiku`, `jev` (falls back to Haiku on error) or `osszevetes` (comparison: Haiku is shown, Jev is only logged) |
+| Mode | `mode` | `api` | `api`: AI with the chosen provider; `offline`: no AI, uses the question bank |
+| AI provider | `llm_provider` | `anthropic` | `anthropic` (Claude) or `openai` (OpenAI or compatible) |
+| API key | – | – | per provider, stored in Windows Credential Manager (or `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) |
+| Base URL | `openai_base_url` | `https://api.openai.com/v1` | OpenAI only: another OpenAI-compatible endpoint, e.g. `http://localhost:11434/v1` (Ollama, no key needed) |
+| Scoring provider | `score_provider` | `haiku` | `haiku` (the scoring model below), `jev` (falls back to the scoring model on error) or `osszevetes` (comparison: the scoring model is shown, Jev is only logged) |
 | TypeSafe (Jev) API key | – | – | stored in Windows Credential Manager |
 | Obsidian vault folder | `vault_path` | `Documents\ObsidianVault` | the `Prompt Buddy` folder is created here |
 | Author | `author` | empty | the `felelos:` (author) line in vault notes; omitted when empty (only in `config.json`) |
@@ -256,7 +275,19 @@ In the ⚙ window (or in `config.json`):
 | Prompt log to the vault | `vault_log` | on | |
 | Typing pause | `pause_ms` | `1000` | scoring starts after this many ms of pause |
 | Shortest analyzed prompt | `min_chars` | `20` | characters |
-| Models | `analyze_model`, `questions_model`, `rewrite_model`, `complete_model` | Haiku 4.5 / Haiku 5.5 / Sonnet 5.5 / Haiku 4.5 | |
+| Models per task | `analyze_model`, `questions_model`, `rewrite_model`, `complete_model`, `keywords_model` | see below | pick from the list or type any model name; each provider's set is kept in `provider_models` |
+
+Default models per task (USD per million tokens, input / output):
+
+| Task | Claude | OpenAI |
+|---|---|---|
+| Scoring, level-1 fixes (`analyze_model`) | Haiku 4.5 (1 / 5) | `gpt-6-luna` (0.10 / 0.50) |
+| Clarifying questions (`questions_model`) | Haiku 5.5 (0.10 / 0.50) | `gpt-6-luna` |
+| Fixes from level 2, rewrite (`rewrite_model`) | Sonnet 5.5 (2 / 10) | `gpt-6.2-sol` (2 / 10) |
+| Predictive text (`complete_model`) | Haiku 4.5 | `gpt-6-luna` |
+| Skill keywords (`keywords_model`) | Haiku 5.5 | `gpt-6-luna` |
+
+Prices from the providers' pricing pages (November 2026); check them there before relying on them.
 
 ## The Obsidian vault folder
 
@@ -279,14 +310,14 @@ may use English or Hungarian field names; both are understood.
 ## Data handling and cost
 
 - **What leaves your machine:** in `api` mode, the prompt text (plus your context cards and the mode
-  text) is sent to the Anthropic API; with Jev enabled, also to the TypeSafe API. In offline mode,
-  nothing.
+  text) is sent to the chosen provider (Anthropic, OpenAI or the compatible endpoint you set); with
+  Jev enabled, also to the TypeSafe API. In offline mode, nothing.
 - **API keys:** stored in Windows Credential Manager, never in a file or in the vault.
 - **Local data** (`%APPDATA%\PromptBuddy\`): `config.json`, the log (`naplo\`) and the cost log
   (`usage\`). These do not go to the vault and are not synced.
-- **Cost:** scoring and questions are cheap Haiku calls; blue suggestions and rewrites use Sonnet
-  5.5. Prompt Buddy limits re-analysis while you type and caches the fixed part of the suggestion
-  request. The actual cost is shown in the cost log in ⚙ Settings.
+- **Cost:** scoring and questions are cheap calls (Haiku / Luna); blue suggestions and rewrites use
+  the stronger model (Sonnet 5.5 / GPT-6.2 Sol). Prompt Buddy limits re-analysis while you type and
+  caches the fixed part of the suggestion request (OpenAI caches it automatically). The actual cost is shown in the cost log in ⚙ Settings.
 
 ## Tests
 
@@ -309,7 +340,10 @@ window and can cost money. They are not part of the automatic test suite.
 ## Known limitations
 
 - Windows only; tested on Python 3.14 only.
-- Using it with claude.ai in a browser is less tested than the desktop app and VS Code.
+- Using it with claude.ai or chatgpt.com in a browser is less tested than the desktop apps and VS Code.
+- On ChatGPT there are no skill suggestions, and the active ChatGPT project is not detected yet.
+- The OpenAI provider is tested against a local fake server; a run against the real OpenAI API has
+  not been done yet.
 - The Hungarian interface texts, the Hungarian vault templates and the Hungarian test data stay
   Hungarian on purpose; code comments and test output are in English.
 - Sending goes through the clipboard (Ctrl+A, Ctrl+V, Enter). Text on the clipboard is restored
@@ -325,8 +359,9 @@ window and can cost money. They are not part of the automatic test suite.
 | File | Responsibility |
 |---|---|
 | `app.py` | the interface: panel, ghost figure, settings, tray icon, entry point |
-| `tracker.py`, `winevents.py`, `winutil.py` | following Claude's windows and input box (UI Automation) |
-| `analyzer.py` | Claude API calls: scoring, questions, suggestions, rewrite |
+| `tracker.py`, `winevents.py`, `winutil.py` | following the Claude and ChatGPT windows and input box (UI Automation) |
+| `analyzer.py` | the AI work: scoring, questions, suggestions, rewrite |
+| `providers.py` | the AI providers: Anthropic, OpenAI and OpenAI-compatible endpoints |
 | `jev_client.py` | client for the TypeSafe Jev scorer |
 | `completer.py` | predictive text (local vocabulary + AI) |
 | `recommender.py`, `tools_catalog.py`, `tools_default.py` | skill / agent / command suggestions |
@@ -342,4 +377,4 @@ window and can cost money. They are not part of the automatic test suite.
 ## License
 
 [MIT](LICENSE). Dependency licenses: PySide6 LGPL-3.0, uiautomation Apache-2.0, anthropic and
-keyring MIT, psutil BSD-3-Clause.
+keyring MIT, psutil BSD-3-Clause. The OpenAI provider uses only the Python standard library.

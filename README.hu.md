@@ -2,13 +2,17 @@
 
 [English](README.md) · **Magyar**
 
-Személyes prompt-segéd Windowsra. A Claude beviteli mezője fölé illeszkedik, és gépelés közben segít
-jobb promptot írni: pontozza a promptot, tisztázó kérdéseket tesz fel, célzott javításokat javasol,
-befejezi a mondatot, és ajánlja a telepített Claude Code skilleket, agenteket és parancsokat.
-Magyarul és angolul is működik.
+Személyes prompt-segéd Windowsra. A Claude vagy a ChatGPT beviteli mezője fölé illeszkedik, és
+gépelés közben segít jobb promptot írni: pontozza a promptot, tisztázó kérdéseket tesz fel, célzott
+javításokat javasol, befejezi a mondatot, és (Claude Code-ban) ajánlja a telepített skilleket,
+agenteket és parancsokat. Magyarul és angolul is működik.
 
-A Prompt Buddy a Claude alkalmazásokat **nem módosítja**. Egy saját, átlátszó panelt tesz a Claude
-beviteli doboza fölé, és a kész promptot onnan illeszti be.
+A saját AI-munkáját a választott szolgáltató végzi: **Claude (Anthropic)** vagy **OpenAI**, vagy
+bármely **OpenAI-kompatibilis** végpont (OpenRouter, helyi Ollama …), feladatonként választható
+modellel.
+
+A Prompt Buddy a Claude és a ChatGPT alkalmazásokat **nem módosítja**. Egy saját, átlátszó panelt
+tesz az alkalmazás beviteli doboza fölé, és a kész promptot onnan illeszti be.
 
 > **Állapot:** személyes projekt, aktív fejlesztés alatt. Csak Windowson és Python 3.14-en tesztelve.
 
@@ -40,16 +44,20 @@ beviteli doboza fölé, és a kész promptot onnan illeszti be.
 | Claude asztali alkalmazás (Windows) | működik |
 | Claude Code a VS Code-ban | működik |
 | claude.ai böngészőben (Chrome, Edge, Firefox…) | működik, de kevésbé kipróbált |
+| ChatGPT asztali alkalmazás (Windows) | működik |
+| chatgpt.com böngészőben | működik, de kevésbé kipróbált |
 
-A beviteli mezőt a Windows UI Automation segítségével követi. Ha a Claude ablaka mozog vagy
-átméreteződik, a panel vele együtt mozog.
+A beviteli mezőt a Windows UI Automation segítségével követi. Ha az ablak mozog vagy
+átméreteződik, a panel vele együtt mozog. A felület és az AI-szolgáltató független egymástól:
+írhatsz például ChatGPT-nek úgy, hogy az elemzést a Claude végzi, vagy fordítva.
 
 ## Funkciók
 
 ### Pontozás
 A gépelés rövid szünete után (alapból 1 mp) a prompt pontszámot kap 0–100 között, négy szempont
-szerint: cél, kontextus, konkrétság és formátum. A pontozást a Claude Haiku végzi. Választhatóan a
-TypeSafe **Jev** modell is pontozhat, vagy a kettő összevethető (lásd [Beállítások](#beállítások)).
+szerint: cél, kontextus, konkrétság és formátum. A pontozást a szolgáltató pontozó modellje végzi
+(alapból Claude Haiku, illetve OpenAI GPT-6 Luna). Választhatóan a TypeSafe **Jev** modell is
+pontozhat, vagy a kettő összevethető (lásd [Beállítások](#beállítások)).
 
 ### Tisztázó kérdések
 A Prompt Buddy kérdéseket tesz fel arról, ami a promptból hiányzik (például: kinek szól, milyen
@@ -70,8 +78,8 @@ el, **két gyors Tab** a teljes javaslatot, **Ctrl+→** a következő szót. K�
 a saját szókincsedből (helyben, ingyen, offline is) és választhatóan egy AI-mondatbefejezésből.
 
 ### Skill-, agent- és parancsajánló
-Gépelés közben a mező alatt egy sor ajánl egy illő, **telepített** Claude Code skillt, agentet vagy
-parancsot, egymondatos magyarázattal (például ötlet tervezésekor a brainstorming skillt, hibakeresésnél
+A Claude-felületeken gépelés közben a mező alatt egy sor ajánl egy illő, **telepített** Claude Code
+skillt, agentet vagy parancsot, egymondatos magyarázattal (például ötlet tervezésekor a brainstorming skillt, hibakeresésnél
 a debugging skillt).
 
 - **Ctrl+Space** beilleszti. Claude Code-ban `/azonosító` formában a prompt elejére, a claude.ai-on
@@ -79,7 +87,9 @@ a debugging skillt).
 - **Ctrl+Shift+Space** elveti. Az elvetett elemet ennél a promptnál többet nem ajánlja.
 - Helyben fut, **API-költség nélkül**. A kulcsszavak a vaultban, a `Skill-ajánló.md` jegyzetben
   szerkeszthetők.
-- Választható: új skillhez a Claude Haiku 5.5 automatikusan kulcsszavakat ír (kb. 0,001 $ elemenként).
+- Választható: új skillhez a „Skill-kulcsszavak” modell automatikusan kulcsszavakat ír (Claude
+  Haiku 5.5-tel kb. 0,001 $ elemenként).
+- Ezek az ajánlások Claude-specifikusak, a ChatGPT-n nem jelennek meg.
 
 ### Teljes átírás
 Az **Átírás** gomb a válaszaid és a választott mód alapján teljesen újraírja a promptot. Az
@@ -106,8 +116,8 @@ A módok a vaultban szerkeszthető jegyzetek (`Módok/` mappa). A program minden
 ### Kontextuskártyák
 A vault `Kontextus/` mappájában lévő jegyzeteket („Rólam”, „A Prompt Buddyról” és
 projektenként egy kártya) a program a modellnek is átadja. Így a kérdések és javaslatok rólad és a
-projektedről szólnak. A Claude asztali appban az aktív projektet a program felismeri, és a hozzá
-tartozó kártyát használja.
+projektedről szólnak. A Claude asztali appban és a claude.ai-on az aktív projektet a program
+felismeri, és a hozzá tartozó kártyát használja.
 
 ### Mentett promptok
 A **Mentett** fülön minden korábbi prompt megtalálható. A program relevancia szerint ajánl
@@ -115,7 +125,7 @@ közülük (legfeljebb 10-et), hogy egy jól bevált promptot újra tudj haszná
 
 ### Napló, visszajelzés és tanulás
 - Minden munkamenet egy helyi naplóba kerül (`%APPDATA%\PromptBuddy\naplo\`).
-- Küldés után a panel megkérdezi, milyen lett a Claude válasza (jó / közepes / újra kellett kérdeznem).
+- Küldés után a panel megkérdezi, milyen lett a válasz (jó / közepes / újra kellett kérdeznem).
 - A program a naplóból tanul: a gyakran elutasított javaslattípusokat ritkábban mutatja.
 - Választhatóan minden prompt egy napi jegyzetbe is bekerül a vaultban (`Prompt-napló/`).
   A **#privát** vagy **#private** címkéjű prompt ide nem kerül be.
@@ -144,8 +154,14 @@ kulcsszavaiból jönnek, a szövegjóslás a helyi szókincsből. Az ajánló is
 
 - **Windows 10 vagy 11.** A program a Windows UI Automationt használja, más rendszeren nem fut.
 - **Python 3.14.** Ezen tesztelve; régebbi verziókon nincs kipróbálva.
-- **Anthropic API-kulcs** az AI-funkciókhoz (pontozás, kérdések, javaslatok, átírás). Kulcs nélkül
-  csak az offline mód működik. Kulcsot a <https://console.anthropic.com> oldalon lehet kérni.
+- **API-kulcs az AI-funkciókhoz** (pontozás, kérdések, javaslatok, átírás), ezek egyike:
+  - **Anthropic**-kulcs (<https://console.anthropic.com>), vagy
+  - **OpenAI**-kulcs (<https://platform.openai.com>), vagy
+  - bármely **OpenAI-kompatibilis** végpont (OpenRouter, Groq …); egy helyi végponthoz (például
+    Ollama) nem kell kulcs.
+
+  Ezek nélkül csak az offline mód működik. A Prompt Buddy API-használatát a szolgáltató számlázza;
+  a ChatGPT Plus előfizetés ezt nem tartalmazza.
 - **Obsidian-vault mappa** (ajánlott). Egy sima mappa is jó, az Obsidian telepítése nem kötelező.
 - Opcionális: TypeSafe API-kulcs a Jev pontozóhoz.
 
@@ -190,7 +206,9 @@ a dupla kattintás nem indít el egy második példányt.
 
 1. Indítás után a tálcán (az óra mellett) megjelenik a Prompt Buddy ikonja.
 2. Kattints rá jobb gombbal → **Beállítások**.
-3. Add meg az **Anthropic API-kulcsot**. A kulcs a Windows Hitelesítőadat-kezelőjébe kerül, nem fájlba.
+3. Válaszd ki az **AI-szolgáltatót** (Claude vagy OpenAI / kompatibilis), és add meg az
+   **API-kulcsát**. A kulcs a Windows Hitelesítőadat-kezelőjébe kerül, nem fájlba. A **Kapcsolat
+   tesztelése** gomb egy apró hívással ellenőrzi. Nézd át vagy módosítsd a **feladatonkénti modelleket**.
 4. Add meg az **Obsidian vault mappát**. A program ebben létrehozza a `50 Prompt Buddy` mappát az
    alapjegyzetekkel; meglévő fájlt soha nem ír felül.
 5. Válaszd ki a felület nyelvét, a témát és a többi beállítást, majd **Mentés**.
@@ -201,18 +219,19 @@ használnod, a program első induláskor magától létrehozza a sajátját.
 
 ## Használat
 
-1. Nyisd meg a Claude asztali appot, a Claude Code-ot a VS Code-ban vagy a claude.ai-t.
-2. A Claude beviteli mezője mellett megjelenik a Prompt Buddy kis **szellem** figurája. Kattints
-   rá: megnyílik a panel, pontosan a Claude beviteli doboza fölött.
+1. Nyisd meg a Claude asztali appot, a Claude Code-ot a VS Code-ban, a claude.ai-t, a ChatGPT
+   asztali appot vagy a chatgpt.com-ot.
+2. A beviteli mező mellett megjelenik a Prompt Buddy kis **szellem** figurája. Kattints rá:
+   megnyílik a panel, pontosan a beviteli doboz fölött.
 3. Írd be a promptot a panelbe. Rövid szünet után megjelenik:
    - a **pontszám** (jobb alul),
    - a **kérdések** (lenyitható sor),
    - a **kék javaslatok** és a **szellemszöveg**,
    - az **ajánló sor** a mező alatt, ha illik egy skill vagy parancs.
 4. Fogadd el, amit szeretnél (Tab, Ctrl+Space), válaszolj a kérdésekre, vagy kérj **Átírást**.
-5. **Ctrl+Enter** elküldi a promptot a Claude-nak. **Esc** csak beilleszti a Claude mezőjébe,
-   elküldés nélkül.
-6. A Claude válasza után a panel megkérdezi, milyen lett a válasz. A visszajelzésből tanul.
+5. **Ctrl+Enter** elküldi a promptot. **Esc** csak beilleszti az alkalmazás mezőjébe, elküldés
+   nélkül.
+6. A válasz után a panel megkérdezi, milyen lett. A visszajelzésből tanul.
 
 A tálcaikon menüje: **Beállítások**, **Heti összefoglaló (eddigi hét)**, **Kilépés**.
 
@@ -220,8 +239,8 @@ A tálcaikon menüje: **Beállítások**, **Heti összefoglaló (eddigi hét)**,
 
 | Billentyű | Mit csinál |
 |---|---|
-| Ctrl+Enter | a prompt elküldése a Claude-nak |
-| Esc | beillesztés a Claude mezőjébe, küldés nélkül |
+| Ctrl+Enter | a prompt elküldése (Claude vagy ChatGPT) |
+| Esc | beillesztés az alkalmazás mezőjébe, küldés nélkül |
 | Tab | szellemszöveg: a következő szó; ha nincs szellemszöveg: a kék javaslat elfogadása |
 | Tab, Tab (gyorsan) | a teljes szellemszöveg elfogadása |
 | Ctrl+→ | a szellemszöveg következő szava |
@@ -238,9 +257,11 @@ A ⚙ ablakban (vagy a `config.json` fájlban):
 
 | Beállítás | `config.json` kulcs | Alapérték | Leírás |
 |---|---|---|---|
-| Mód | `mode` | `api` | `api`: Claude API; `offline`: AI nélkül, a Kérdésbankból |
-| Anthropic API-kulcs | – | – | a Windows Hitelesítőadat-kezelőben |
-| Pontozás szolgáltatója | `score_provider` | `haiku` | `haiku`, `jev` (hibánál Haiku) vagy `osszevetes` (a Haiku látszik, a Jev csak naplózódik) |
+| Mód | `mode` | `api` | `api`: AI a választott szolgáltatóval; `offline`: AI nélkül, a Kérdésbankból |
+| AI-szolgáltató | `llm_provider` | `anthropic` | `anthropic` (Claude) vagy `openai` (OpenAI vagy kompatibilis) |
+| API-kulcs | – | – | szolgáltatónként, a Windows Hitelesítőadat-kezelőben (vagy `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`) |
+| Bázis-URL | `openai_base_url` | `https://api.openai.com/v1` | csak OpenAI-nál: más OpenAI-kompatibilis végpont, például `http://localhost:11434/v1` (Ollama, kulcs nélkül) |
+| Pontozás szolgáltatója | `score_provider` | `haiku` | `haiku` (a lenti pontozó modell), `jev` (hibánál a pontozó modell) vagy `osszevetes` (a pontozó modell látszik, a Jev csak naplózódik) |
 | TypeSafe (Jev) API-kulcs | – | – | a Windows Hitelesítőadat-kezelőben |
 | Obsidian vault mappa | `vault_path` | `Dokumentumok\ObsidianVault` | ide kerül a `50 Prompt Buddy` mappa |
 | Szerző | `author` | üres | a vault-jegyzetek `felelos:` sora; üresen kimarad (csak a `config.json`-ban) |
@@ -256,7 +277,19 @@ A ⚙ ablakban (vagy a `config.json` fájlban):
 | Prompt-napló a vaultba | `vault_log` | be | |
 | Gépelési szünet | `pause_ms` | `1000` | ennyi ms szünet után indul a pontozás |
 | Legrövidebb elemzett prompt | `min_chars` | `20` | karakter |
-| Modellek | `analyze_model`, `questions_model`, `rewrite_model`, `complete_model` | Haiku 4.5 / Haiku 5.5 / Sonnet 5.5 / Haiku 4.5 | |
+| Modellek feladatonként | `analyze_model`, `questions_model`, `rewrite_model`, `complete_model`, `keywords_model` | lásd lent | listából választható vagy tetszőleges modellnév beírható; a két szolgáltató készlete külön marad (`provider_models`) |
+
+Alapértelmezett modellek feladatonként (USD millió tokenenként, bemenet / kimenet):
+
+| Feladat | Claude | OpenAI |
+|---|---|---|
+| Pontozás, 1. szintű javítás (`analyze_model`) | Haiku 4.5 (1 / 5) | `gpt-6-luna` (0,10 / 0,50) |
+| Tisztázó kérdések (`questions_model`) | Haiku 5.5 (0,10 / 0,50) | `gpt-6-luna` |
+| Javítás 2. szinttől, átírás (`rewrite_model`) | Sonnet 5.5 (2 / 10) | `gpt-6.2-sol` (2 / 10) |
+| Prediktív szöveg (`complete_model`) | Haiku 4.5 | `gpt-6-luna` |
+| Skill-kulcsszavak (`keywords_model`) | Haiku 5.5 | `gpt-6-luna` |
+
+Az árak a szolgáltatók árlistáiról származnak (2026. november); használat előtt ott ellenőrizd őket.
 
 ## Az Obsidian-vault mappa
 
@@ -278,14 +311,15 @@ angol mezőnevek is használhatók. A magyar elrendezés:
 
 ## Adatkezelés és költség
 
-- **Mi megy ki a gépről:** a prompt szövege (és a kontextuskártyák, a mód szövege) az Anthropic
-  API-ra, ha `api` módban vagy. A Jev bekapcsolásakor a TypeSafe API-ra is. Offline módban semmi.
+- **Mi megy ki a gépről:** `api` módban a prompt szövege (és a kontextuskártyák, a mód szövege) a
+  választott szolgáltatóhoz (Anthropic, OpenAI vagy a megadott kompatibilis végpont). A Jev
+  bekapcsolásakor a TypeSafe API-ra is. Offline módban semmi.
 - **API-kulcsok:** a Windows Hitelesítőadat-kezelőben, soha nem fájlban vagy a vaultban.
 - **Helyi adatok** (`%APPDATA%\PromptBuddy\`): `config.json`, a napló (`naplo\`), a költségnapló
   (`usage\`). Ezek nem kerülnek a vaultba, és nem szinkronizálódnak.
-- **Költség:** a pontozás és a kérdések olcsó Haiku-hívások; a kék javaslatok és az átírás Sonnet
-  5.5. A program a gépelés közbeni újraelemzést ritkítja, és a javaslatok állandó részét
-  gyorsítótárazza. A tényleges költség a ⚙ ablak költségnaplójában látszik.
+- **Költség:** a pontozás és a kérdések olcsó hívások (Haiku / Luna); a kék javaslatok és az
+  átírás az erősebb modell (Sonnet 5.5 / GPT-6.2 Sol). A program a gépelés közbeni újraelemzést
+  ritkítja, és a javaslatok állandó részét gyorsítótárazza (az OpenAI ezt automatikusan teszi). A tényleges költség a ⚙ ablak költségnaplójában látszik.
 
 ## Tesztek
 
@@ -309,7 +343,10 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 ## Ismert korlátok
 
 - Csak Windows; csak Python 3.14-en tesztelve.
-- A claude.ai böngészős használata kevésbé kipróbált, mint az asztali app és a VS Code.
+- A claude.ai és a chatgpt.com böngészős használata kevésbé kipróbált, mint az asztali appok és a
+  VS Code.
+- A ChatGPT-n nincs skill-ajánló, és az aktív ChatGPT-projektet a program még nem ismeri fel.
+- Az OpenAI-szolgáltató helyi álszerverrel van tesztelve; valódi OpenAI API-val még nem futott.
 - A küldés a vágólapon keresztül történik (Ctrl+A, Ctrl+V, Enter). A vágólap szöveges tartalma
   utána visszaáll, egy vágólapon lévő kép viszont nem.
 - Ha a `config.json`-ban kézzel érvénytelen értéket adsz meg (például `"fix_level": "x"`), a
@@ -322,8 +359,9 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | Fájl | Feladat |
 |---|---|
 | `app.py` | a felület: panel, szellem-figura, beállítások, tálcaikon, belépési pont |
-| `tracker.py`, `winevents.py`, `winutil.py` | a Claude ablakainak és beviteli mezőjének követése (UI Automation) |
-| `analyzer.py` | Claude API-hívások: pontozás, kérdések, javaslatok, átírás |
+| `tracker.py`, `winevents.py`, `winutil.py` | a Claude és a ChatGPT ablakainak és beviteli mezőjének követése (UI Automation) |
+| `analyzer.py` | az AI-munka: pontozás, kérdések, javaslatok, átírás |
+| `providers.py` | az AI-szolgáltatók: Anthropic, OpenAI és OpenAI-kompatibilis végpontok |
 | `jev_client.py` | a TypeSafe Jev pontozó kliense |
 | `completer.py` | prediktív szöveg (helyi szókincs + AI) |
 | `recommender.py`, `tools_catalog.py`, `tools_default.py` | a skill-/agent-/parancsajánló |
@@ -339,4 +377,4 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 ## Licenc
 
 [MIT](LICENSE). A függőségek licence: PySide6 LGPL-3.0, uiautomation Apache-2.0, anthropic és
-keyring MIT, psutil BSD-3-Clause.
+keyring MIT, psutil BSD-3-Clause. Az OpenAI-szolgáltató csak a Python standard könyvtárát használja.
