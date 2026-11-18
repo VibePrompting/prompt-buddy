@@ -1,5 +1,6 @@
-"""Following Claude's input boxes (Win32 + UI Automation): Claude desktop, claude.ai in a
-browser and Claude Code in VS Code. Always follows the supported window in the foreground."""
+"""Following the AI chat input boxes (Win32 + UI Automation): Claude desktop, claude.ai in a
+browser, Claude Code in VS Code, the ChatGPT desktop app and chatgpt.com. Always follows the
+supported window in the foreground."""
 
 from __future__ import annotations
 
@@ -60,21 +61,39 @@ class Target:
     # search again if the element found has disappeared; otherwise we just update its position
     refind_s: float | None = REFIND_S
     search_depth: int = 40
+    assistant: str = "Claude"     # whom the prompt goes to (shown in the panel's texts)
 
 
+# ChatGPT (UIA probe of the desktop app, 2026-11-18): the input is an EditControl of class
+# "ProseMirror" inside a box of class "ComposerLayoutBody-<hash>"; the web content's tree only
+# exists after the window has been in the foreground (like Claude's app).
+CHATGPT_INPUT_CLASS = "ProseMirror"
+CHATGPT_BOX_CLASS = "ComposerLayoutBody-"
+BROWSERS = frozenset({"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"})
+
+# The order matters: the first match wins (a tab titled with both names stays claude.ai).
 TARGETS: tuple[Target, ...] = (
     Target("Claude desktop", frozenset({"claude.exe"}), INPUT_CLASS, COMPOSER_CLASS,
            reads_project=True),
     # Assumption (2026-10-14, not verified): claude.ai's web UI uses the same input box as
     # the desktop app (which shows claude.ai in Electron).
-    Target("claude.ai", frozenset({"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe",
-                                   "opera.exe", "vivaldi.exe"}),
+    Target("claude.ai", BROWSERS,
            INPUT_CLASS, COMPOSER_CLASS, title_contains="Claude", reads_project=True),
     # 2026-10-14 UIA probe: EditControl "Message input", class "messageInput_…",
     # box "inputContainer_…" in Claude Code's webview
     Target("Claude Code (VS Code)", frozenset({"code.exe", "code - insiders.exe"}),
            "messageInput_", "inputContainer_", refind_s=None, search_depth=60),
+    Target("ChatGPT desktop", frozenset({"chatgpt.exe"}), CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
+           assistant="ChatGPT"),
+    # Assumption (not probed yet): chatgpt.com uses the same web app as the desktop app
+    Target("chatgpt.com", BROWSERS, CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
+           title_contains="ChatGPT", assistant="ChatGPT"),
 )
+
+
+def assistant_of(target_name: str) -> str:
+    """Whom the prompt goes to on the surface ("Claude" when unknown)."""
+    return next((t.assistant for t in TARGETS if t.name == target_name), "Claude")
 
 
 @dataclass

@@ -52,7 +52,7 @@ from glass import CardFrame, EdgeGlow, GhostMark, Toast, fade_in, glow_effect, p
 from guidecard import GuideBar, ScoreChip, SpeechBubble
 from i18n import t
 from scoreview import ScoreView
-from tracker import ClaudeTracker, State, frame_rect, project_input, window_rect
+from tracker import ClaudeTracker, State, assistant_of, frame_rect, project_input, window_rect
 from winevents import WindowWatcher
 from winutil import reduced_motion
 
@@ -1091,7 +1091,7 @@ class InputPanel(QWidget):
         for key, b in self.rate_btns.items():
             b.setText(t("rate_" + key))
         self.fb_skip.setText(t("not_now"))
-        self.edit.setPlaceholderText(t("placeholder", hint=t("hint")))
+        self.edit.setPlaceholderText(t("placeholder", hint=t("hint", app=self._app())))
         self.use_btn.setText(t("use_it"))
         self.keep_btn.setText(t("keep_orig"))
         self.search.setPlaceholderText(t("search_ph"))
@@ -1285,7 +1285,7 @@ class InputPanel(QWidget):
         self._render_guide()
         if idx == 1:
             self._reload_saved()
-            self._set_status(t("saved_hint"))
+            self._set_status(t("saved_hint", app=self._app()))
             self.search.setFocus()
         else:
             self._set_status("")
@@ -1450,7 +1450,7 @@ class InputPanel(QWidget):
         if s:
             first = " ".join(s.get("final_text", "").split())
             first = first[:70] + ("…" if len(first) > 70 else "")
-            self.fb_label.setText(t("fb_question", first=first))
+            self.fb_label.setText(t("fb_question", app=self._app(), first=first))
         self.fb_bar.setVisible(bool(s))
         self.feedback_pending.emit(bool(s))
         self._relayout()
@@ -1686,14 +1686,19 @@ class InputPanel(QWidget):
         return {"prompt_mode": self.cfg.get("prompt_mode", ""), "project": self._project,
                 "target": self._target, "lang": lang.detect(text)}
 
+    def _app(self) -> str:
+        """Whom the prompt goes to on the current surface (Claude, ChatGPT)."""
+        return assistant_of(self._target)
+
     def set_target(self, target: str) -> None:
-        """Which Claude surface we are over (desktop, claude.ai, Claude Code). Surface profile:
+        """Which surface we are over (Claude desktop, claude.ai, Claude Code, ChatGPT). Surface profile:
         the mode last chosen on the surface (Coding by default in Claude Code); the project
         card's `pb_mod:` field overrides it."""
         if not target or target == self._target:
             return
         old, self._target = self._target, target
         self.setToolTip(f"Prompt Buddy · {target}")
+        self.edit.setPlaceholderText(t("placeholder", hint=t("hint", app=self._app())))
         if hasattr(self, "rec_line"):      # the old surface's suggestion may not be launchable here
             self._refresh_rec()
         # the surface being left remembers its mode (otherwise Claude Code's Coding mode would
@@ -1937,7 +1942,7 @@ class InputPanel(QWidget):
         self.guide.max_text_w = max(120, self.width() - 2 * PANEL_PAD - 190)
         step = guide.IDLE if self._tab == 1 else self._current_step()
         q = self._current_question() if step == guide.QUESTION else None
-        note = t("hint") if step == guide.IDLE and self.edit.toPlainText().strip() else ""
+        note = t("hint", app=self._app()) if step == guide.IDLE and self.edit.toPlainText().strip() else ""
         fill = g["pill_bg"]
         if self._tab == 1 or not self.pv_row.isHidden():
             self.guide.clear()     # saved prompts and rewrite preview: something else to do there

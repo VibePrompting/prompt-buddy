@@ -35,6 +35,11 @@ TARGET_NOTES = {
         "Missing items lower the goal (cel) and specificity (konkretsag) scores; ask about them "
         "and suggest additions for them."),
 }
+# ChatGPT: the prompt goes to ChatGPT, not to Claude (the system prompts speak of Claude)
+_CHATGPT_NOTE = ("SURFACE: ChatGPT. The prompt is addressed to ChatGPT (OpenAI), not to Claude: "
+                 "wherever these instructions mention Claude as the receiver, mean ChatGPT, and "
+                 "never write \"Claude\" into the user's prompt.")
+TARGET_NOTES.update({"ChatGPT desktop": _CHATGPT_NOTE, "chatgpt.com": _CHATGPT_NOTE})
 
 
 def with_target(mode_text: str, target: str) -> str:
