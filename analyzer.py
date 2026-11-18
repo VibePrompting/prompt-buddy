@@ -1,7 +1,7 @@
 """Prompt analysis: fast scoring, questions, automatic fixes, rewrite.
 
-Claude API (Haiku for the fast steps, Sonnet for the bigger rewrites) or offline
-(question bank keywords). Scoring and questions are SEPARATE calls, so the score can
+An AI provider (providers.py: Claude, or OpenAI / an OpenAI-compatible endpoint; a cheap model
+for the fast steps, a stronger one for the bigger rewrites) or offline (question bank keywords). Scoring and questions are SEPARATE calls, so the score can
 show up quickly; the panel starts the two in parallel.
 """
 
@@ -17,6 +17,7 @@ import time
 import config
 import jev_client
 import lang
+import providers
 import usage
 from i18n import t as tr
 import tools_catalog
@@ -176,8 +177,7 @@ FIX_SCHEMA = {
                        "replace": _STR, "category": _STR, "reason": _STR}}}}}
 
 
-class AnalysisError(Exception):
-    pass
+AnalysisError = providers.AnalysisError     # re-exported: callers catch analyzer.AnalysisError
 
 
 # -- client ------------------------------------------------------------------
@@ -190,7 +190,7 @@ def _client():
     global _client_cache
     key = config.get_api_key()
     if not key:
-        raise AnalysisError(tr("e_no_key"))
+        raise AnalysisError(tr("e_no_key"), fatal=True)
     with _client_lock:
         if _client_cache is None or _client_cache[0] != key:
             import anthropic
@@ -217,39 +217,15 @@ def _ask_full(model: str, system: str, user: str, max_tokens: int, schema: dict 
     """-> (text, stop_reason). timeout: replaces the client's 45 s for this call.
     kind: the call type for the cost log (usage.KINDS).
     cached_prefix: the fixed start of the user message; it goes into a separate text block with a
-    cache marker at its end (5 minutes), so the next call reads it together with the system prompt."""
-    output_config: dict = {}
-    if schema:
-        output_config["format"] = {"type": "json_schema", "schema": schema}
-    if effort and not model.startswith("claude-haiku-4"):   # Haiku 4.5 does not accept effort
-        output_config["effort"] = effort
-    kwargs = {"output_config": output_config} if output_config else {}
-    content = user if not cached_prefix else [
-        {"type": "text", "text": cached_prefix, "cache_control": {"type": "ephemeral"}},
-        {"type": "text", "text": user}]
-    try:
-        import anthropic
-        client = _client() if timeout is None else _client().with_options(timeout=timeout)
-        t0 = time.time()
-        msg = client.messages.create(
-            model=model, max_tokens=max_tokens, system=system,
-            messages=[{"role": "user", "content": content}], **kwargs)
-        usage.record(kind, model, getattr(msg, "usage", None), int((time.time() - t0) * 1000),
-                     msg.stop_reason or "")
-    except AnalysisError:
-        raise
-    except anthropic.AuthenticationError as exc:
-        raise AnalysisError(tr("e_bad_key")) from exc
-    except anthropic.RateLimitError as exc:
-        raise AnalysisError(tr("e_rate")) from exc
-    except anthropic.APIConnectionError as exc:
-        raise AnalysisError(tr("e_conn")) from exc
-    except anthropic.APIStatusError as exc:
-        raise AnalysisError(tr("e_status", code=exc.status_code, msg=exc.message)) from exc
-    if msg.stop_reason == "refusal":
-        raise AnalysisError(tr("e_refusal"))
-    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
-    return text, msg.stop_reason or ""
+    cache marker at its end (5 minutes), so the next call reads it together with the system prompt.
+    The provider follows from the model id (providers.for_model): Claude models go to Anthropic,
+    the others to the OpenAI-compatible endpoint of the settings."""
+    if providers.for_model(model) == "anthropic":
+        # a lambda, so a test that replaces analyzer._client is still honoured
+        return providers.ask_anthropic(lambda: _client(), model, system, user, max_tokens, schema,
+                                       effort, timeout, kind, cached_prefix)
+    return providers.ask_openai(model, system, user, max_tokens, schema, effort, timeout, kind,
+                                cached_prefix)
 
 
 def _json(text: str) -> dict:
@@ -706,7 +682,8 @@ def tool_keywords(tool: Tool, cfg: dict) -> ToolNote:
     """An item's "mikor/when" sentence and keywords from Haiku 5.5 (without the user's prompt)."""
     user = f"ID: {tool.id}\nTYPE: {tool.kind}\nDESCRIPTION: {tool.description or '(none)'}"
     # Haiku 5.5's thinking also counts towards max_tokens: at 400 tokens the JSON could be cut off
-    data = _json(_ask(KEYWORDS_MODEL, KEYWORDS_SYSTEM, user, 1500, KEYWORDS_SCHEMA, "low", kind="keywords"))
+    model = cfg.get("keywords_model") or KEYWORDS_MODEL
+    data = _json(_ask(model, KEYWORDS_SYSTEM, user, 1500, KEYWORDS_SCHEMA, "low", kind="keywords"))
     keywords = [str(k).strip().lower() for k in data.get("kulcsszavak", []) if str(k).strip()]
     return ToolNote(id=tool.id, kind=tool.kind, surfaces=tool.surfaces, when_hu=str(data.get("mikor", "")).strip(),
                     when_en=str(data.get("when", "")).strip(), keywords=keywords, source="generált")
@@ -726,14 +703,12 @@ def fill_tool_keywords(cfg: dict, home=None) -> int:
         notes = vault.load_tool_notes(cfg["vault_path"])
     except (OSError, ValueError):      # note unavailable or not UTF-8
         return 0
-    import anthropic
-    stop = (anthropic.APIConnectionError, anthropic.AuthenticationError, anthropic.RateLimitError)
     new: list[ToolNote] = []
     for tool in missing_tools(tools_catalog.cached(home), notes):
         try:
             new.append(tool_keywords(tool, cfg))
         except AnalysisError as exc:
-            if isinstance(exc.__cause__, stop):
+            if exc.fatal:
                 break         # no network / key / budget: do not try the rest now
             continue          # only this item failed (truncated JSON, refusal): the next one may go
     try:

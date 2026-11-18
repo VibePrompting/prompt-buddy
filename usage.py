@@ -1,6 +1,6 @@
 """API usage and estimated cost per call type.
 
-One line = one successful Anthropic API call: time (UTC), call type, model, tokens, estimated
+One line = one successful AI API call (Anthropic or OpenAI-compatible): time (UTC), call type, model, tokens, estimated
 cost (USD), latency. Contains NO prompt text. Append-only; broken lines are skipped.
 Location: %APPDATA%\\PromptBuddy\\usage\\YYYY-MM.jsonl (the month is UTC too).
 
@@ -27,6 +27,11 @@ PRICES = {
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.0, 5.0),
+    # OpenAI (official pricing page, 2026-11-18, standard tier, context up to 272K)
+    "gpt-6.2-astra": (8.0, 40.0),
+    "gpt-6.2-sol": (2.0, 10.0),
+    "gpt-6.1-terra": (1.0, 5.0),
+    "gpt-6-luna": (0.10, 0.50),
 }
 CACHE_WRITE = 1.25      # cache-write input costs this multiple of the input price
 CACHE_READ = 0.10       # cache-read input costs this multiple of the input price
@@ -34,6 +39,9 @@ CACHE_READ = 0.10       # cache-read input costs this multiple of the input pric
 CACHE_READ_BY_MODEL = {
     "claude-opus-5-5": 0.05,
     "claude-sonnet-5-5": 0.05,
+    "gpt-6.2-astra": 0.05,
+    "gpt-6.2-sol": 0.05,
+    "gpt-6.1-terra": 0.05,
 }
 
 KINDS = ("score", "questions", "autofix", "rewrite", "complete", "answer", "keywords")

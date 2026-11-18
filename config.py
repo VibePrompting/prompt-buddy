@@ -1,4 +1,4 @@
-"""Settings (%APPDATA%\\PromptBuddy\\config.json) and API key (Windows credential store)."""
+"""Settings (%APPDATA%\\PromptBuddy\\config.json) and API keys (Windows credential store)."""
 
 from __future__ import annotations
 
@@ -35,7 +35,23 @@ DEFAULTS = {
     "target_modes": {},                  # surface (Target.name) -> the mode last chosen there
     "panel_theme": "dawn_glass",         # panel theme: ids from theme.py
     "dark_mode": False,                  # dark variant of the light themes and a dark settings window
+    "llm_provider": "anthropic",         # AI provider shown in Settings: "anthropic" | "openai" (or compatible)
+    "openai_base_url": "https://api.openai.com/v1",   # another OpenAI-compatible endpoint: OpenRouter, Ollama …
+    "keywords_model": "claude-haiku-5-5",  # automatic skill keywords (was analyzer.KEYWORDS_MODEL)
+    "provider_models": {},               # provider -> its saved task models (switching keeps both sets)
 }
+
+# the task models; the provider of a call follows from the model id (providers.for_model)
+MODEL_KEYS = ("analyze_model", "questions_model", "rewrite_model", "complete_model", "keywords_model")
+# recommended models per provider (OpenAI: official docs, 2026-11-18): a cheap model for the
+# frequent small calls, a strong one for fixes from level 2 and the rewrite
+PRESETS = {
+    "anthropic": {k: DEFAULTS[k] for k in MODEL_KEYS},
+    "openai": {"analyze_model": "gpt-6-luna", "questions_model": "gpt-6-luna",
+               "rewrite_model": "gpt-6.2-sol", "complete_model": "gpt-6-luna",
+               "keywords_model": "gpt-6-luna"},
+}
+_KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 
 # older setting values that are replaced with the new default
 _MIGRATE = {"analyze_model": {"claude-haiku-4-5-20251001": "claude-haiku-4-5"},
@@ -82,23 +98,25 @@ def set_typesafe_key(key: str) -> None:
             pass
 
 
-def get_api_key() -> str | None:
+def get_api_key(provider: str = "anthropic") -> str | None:
+    """The provider's API key ("anthropic" | "openai"): Windows credential store, falling back to
+    ANTHROPIC_API_KEY / OPENAI_API_KEY."""
     try:
         import keyring
-        key = keyring.get_password(KEYRING_SERVICE, "anthropic")
+        key = keyring.get_password(KEYRING_SERVICE, provider)
         if key:
             return key
     except Exception:
         pass
-    return os.environ.get("ANTHROPIC_API_KEY") or None
+    return os.environ.get(_KEY_ENV.get(provider, ""), "") or None
 
 
-def set_api_key(key: str) -> None:
+def set_api_key(key: str, provider: str = "anthropic") -> None:
     import keyring
     if key:
-        keyring.set_password(KEYRING_SERVICE, "anthropic", key)
+        keyring.set_password(KEYRING_SERVICE, provider, key)
     else:
         try:
-            keyring.delete_password(KEYRING_SERVICE, "anthropic")
+            keyring.delete_password(KEYRING_SERVICE, provider)
         except Exception:
             pass
