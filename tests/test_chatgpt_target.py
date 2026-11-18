@@ -86,6 +86,12 @@ def test_targets() -> None:
     check("the ProseMirror edit is the input", T._is_input(inp, t))
     check("a ProseMirror paragraph is not", not T._is_input(El("TextControl", "ProseMirror-trailingBreak", inp), t))
     check("the composer box is found", T._composer_box_ctrl(inp, t) is box)
+    canvas = El("EditControl", "ProseMirror", El("GroupControl", "canvas-document", El("GroupControl", "main")))
+    check("a ProseMirror editor outside the composer (canvas, other sites) is not the input",
+          not T._is_input(canvas, t))
+    claude = next(x for x in tracker.TARGETS if x.name == "Claude desktop")
+    check("Claude's input still needs no box ancestor",
+          T._is_input(El("EditControl", "tiptap ProseMirror", None), claude))
     web = next(x for x in tracker.TARGETS if x.name == "chatgpt.com")
     check("the web target uses the same classes", (web.input_class, web.box_class) == (t.input_class, t.box_class))
     check("Claude's input class is not ChatGPT's", "tiptap" not in t.input_class)

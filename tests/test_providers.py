@@ -87,6 +87,8 @@ class Fake(BaseHTTPRequestHandler):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         try:
             self.send_response(status)
+            if status in (301, 302, 307, 308) and MODE.get("redirect"):
+                self.send_header("Location", MODE["redirect"])
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -151,7 +153,7 @@ def main() -> int:
 
     # -- OpenAI request -----------------------------------------------------------
     print("OpenAI request")
-    config.set_api_key(KEY, "openai")
+    config.set_api_key(KEY, "openai", base_url)
     serve((200, chat_reply('{"a": 1}')))
     schema = {"type": "object", "additionalProperties": False, "required": ["a"],
               "properties": {"a": {"type": "integer"}}}
@@ -206,6 +208,7 @@ def main() -> int:
 
     print("Errors")
     config.set_api_key("", "openai")
+    config.set_api_key("", "openai", base_url)
     no_key_cfg = {**openai_cfg, "openai_base_url": "https://api.openai.com/v1"}
     config.save(no_key_cfg)
     exc = raises(lambda: analyzer._ask_full("gpt-6-luna", "S", "U", 5))
@@ -215,7 +218,7 @@ def main() -> int:
     analyzer._ask_full("gpt-6-luna", "S", "U", 5)
     check("compatible endpoint without a key: no Authorization header", SEEN[-1]["auth"] is None,
           str(SEEN[-1]["auth"]))
-    config.set_api_key(KEY, "openai")
+    config.set_api_key(KEY, "openai", base_url)
     serve((401, {"error": {"message": f"Incorrect API key provided: sk-te***ef. ({KEY})", "type": "invalid_request_error"}}))
     exc = raises(lambda: analyzer._ask_full("gpt-6-luna", "S", "U", 5))
     check("401 → e_bad_key, fatal", str(exc) == i18n.t("e_bad_key") and exc.fatal, str(exc))
@@ -242,6 +245,41 @@ def main() -> int:
           == "x sk-… y sk-… z", providers.redact(f"x {KEY} y sk-abc123456789 z", KEY))
     log_text = "".join(p.read_text(encoding="utf-8") for p in usage.USAGE_DIR.glob("*.jsonl"))
     check("the key never reaches the cost log", KEY not in log_text)
+
+    print("Review fixes: the key stays with its host, no redirects, atomic save")
+    KEYS.clear()
+    config.set_api_key("sk-openai-only-key-1234", "openai")
+    check("the OpenAI key is not offered to another host",
+          config.get_api_key("openai", "https://openrouter.ai/api/v1") is None
+          and config.get_api_key("openai", "https://api.openai.com/v1") == "sk-openai-only-key-1234")
+    config.set_api_key("sk-or-key-5678", "openai", "https://openrouter.ai/api/v1")
+    check("a compatible host has its own key slot",
+          config.get_api_key("openai", "https://openrouter.ai/api/v1") == "sk-or-key-5678"
+          and config.get_api_key("openai") == "sk-openai-only-key-1234")
+    serve((200, chat_reply("ok")))
+    analyzer._ask_full("gpt-6-luna", "S", "U", 5)          # base URL: the local fake server (another host)
+    check("a call to another host does not carry the OpenAI key", SEEN[-1]["auth"] is None, str(SEEN[-1]["auth"]))
+    check("openai.com check is exact", providers._is_openai("https://api.openai.com/v1")
+          and not providers._is_openai("https://notopenai.com/v1"))
+    config.set_api_key(KEY, "openai", base_url)
+    serve((302, b""))
+    MODE["redirect"] = base_url.replace("/v1", "/leak")
+    exc = raises(lambda: analyzer._ask_full("gpt-6-luna", "S", "U", 5))
+    MODE.pop("redirect")
+    check("a redirect is not followed (the key does not travel on)",
+          isinstance(exc, analyzer.AnalysisError) and all(s["path"] != "/leak" for s in SEEN),
+          f"{exc} / {[s['path'] for s in SEEN]}")
+    replaced = []
+    orig_replace = os.replace
+    os.replace = lambda a, b: (replaced.append((str(a), str(b))), orig_replace(a, b))[1]
+    try:
+        config.save(openai_cfg)
+    finally:
+        os.replace = orig_replace
+    check("config.save replaces the file in one step (no half-written file for a reader)",
+          replaced and replaced[-1][1] == str(config.CFG_PATH)
+          and json.loads(config.CFG_PATH.read_text(encoding="utf-8"))["openai_base_url"] == base_url, str(replaced))
+    config.set_api_key(KEY, "openai", base_url)
 
     print("End to end with OpenAI models")
     q_json = json.dumps({"questions": [{"id": "q1", "question": "Who is it for?", "options": ["team", "boss"],

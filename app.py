@@ -372,6 +372,7 @@ class SettingsDialog(QDialog):
         self.key = QLineEdit(echoMode=QLineEdit.Password)
         self.base_url = QLineEdit(cfg.get("openai_base_url") or config.DEFAULTS["openai_base_url"])
         self.base_url.setToolTip(t("s_base_url_tip"))
+        self.base_url.editingFinished.connect(lambda: self._show_provider())
         self.llm_test = QPushButton(t("s_llm_test"))
         self.llm_status = QLabel("")
         self.llm_status.setWordWrap(True)
@@ -505,9 +506,15 @@ class SettingsDialog(QDialog):
         self.llm_status.setText("")
         self._show_provider()
 
+    def _base_url(self) -> str | None:
+        """The base URL shown (OpenAI only): a key belongs to the host of this URL."""
+        if self._llm_prov != "openai":
+            return None
+        return self.base_url.text().strip() or config.DEFAULTS["openai_base_url"]
+
     def _show_provider(self) -> None:
         openai = self._llm_prov == "openai"
-        has_key = bool(config.get_api_key(self._llm_prov))
+        has_key = bool(config.get_api_key(self._llm_prov, self._base_url()))
         self.key.setPlaceholderText(t("s_key_set") if has_key else ("sk-…" if openai else "sk-ant-…"))
         self._form.setRowVisible(self.base_url, openai)
 
@@ -628,7 +635,7 @@ class SettingsDialog(QDialog):
         # a new provider without its key would only produce errors; Claude keeps the old rule
         # (Save worked without a key before, e.g. to set the key later or to stay offline)
         if (prov != "anthropic" and self.mode.currentData() == "api" and not typed_key
-                and self._needs_key() and not config.get_api_key(prov)):
+                and self._needs_key() and not config.get_api_key(prov, self._base_url())):
             self.llm_status.setStyleSheet(f"color: {RED};")
             self.llm_status.setText(t("s_llm_needs_key"))
             return
@@ -637,7 +644,9 @@ class SettingsDialog(QDialog):
         if prov == "openai":
             self.cfg["openai_base_url"] = self.base_url.text().strip() or config.DEFAULTS["openai_base_url"]
         self.cfg.update(shown)
-        self.cfg["provider_models"] = {**(self.cfg.get("provider_models") or {}), prov: shown}
+        # every set shown in this dialog is kept (switching to OpenAI and back keeps the Claude models)
+        self.cfg["provider_models"] = {**(self.cfg.get("provider_models") or {}), **self._models_seen,
+                                       prov: shown}
         self.cfg["mode"] = self.mode.currentData()
         self.cfg["ui_lang"] = self.ui_lang.currentData()
         self.cfg["panel_theme"] = self.theme_combo.currentData()
@@ -651,16 +660,16 @@ class SettingsDialog(QDialog):
         self.cfg["recommend_tools"] = self.recommend.currentData()
         turned_on = self.auto_keywords.currentData() and not self.cfg.get("recommend_auto_keywords")
         self.cfg["recommend_auto_keywords"] = self.auto_keywords.currentData()
-        if turned_on:              # once when turned on, not only at the next startup
-            start_tool_keywords(self.cfg)
         config.save(self.cfg)
         if typed_key:
             try:
-                config.set_api_key(typed_key, prov)
+                config.set_api_key(typed_key, prov, self._base_url())
             except Exception as exc:
                 self.key.setText("")
                 self.key.setPlaceholderText(t("s_key_save_failed", err=exc))
                 return
+        if turned_on:              # once when turned on, not only at the next startup; after saving,
+            start_tool_keywords(self.cfg)   # so the run reads the new provider, URL and key
         try:
             vault.ensure(self.cfg["vault_path"])
         except OSError as exc:

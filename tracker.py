@@ -62,6 +62,9 @@ class Target:
     refind_s: float | None = REFIND_S
     search_depth: int = 40
     assistant: str = "Claude"     # whom the prompt goes to (shown in the panel's texts)
+    # the input counts only inside the box: "ProseMirror" alone also matches other editors
+    # (ChatGPT canvas, other sites), whose content a hand-over (Ctrl+A, Ctrl+V) would replace
+    box_required: bool = False
 
 
 # ChatGPT (UIA probe of the desktop app, 2026-11-18): the input is an EditControl of class
@@ -84,10 +87,10 @@ TARGETS: tuple[Target, ...] = (
     Target("Claude Code (VS Code)", frozenset({"code.exe", "code - insiders.exe"}),
            "messageInput_", "inputContainer_", refind_s=None, search_depth=60),
     Target("ChatGPT desktop", frozenset({"chatgpt.exe"}), CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
-           assistant="ChatGPT"),
+           assistant="ChatGPT", box_required=True),
     # Assumption (not probed yet): chatgpt.com uses the same web app as the desktop app
     Target("chatgpt.com", BROWSERS, CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
-           title_contains="ChatGPT", assistant="ChatGPT"),
+           title_contains="ChatGPT", assistant="ChatGPT", box_required=True),
 )
 
 
@@ -260,12 +263,16 @@ class ClaudeTracker(QThread):
     @staticmethod
     def _find_input(win, target: Target):
         ctrl = win.EditControl(searchDepth=target.search_depth,
-                               Compare=lambda c, _d: target.input_class in (c.ClassName or ""))
+                               Compare=lambda c, _d: target.input_class in (c.ClassName or "")
+                               and (not target.box_required
+                                    or ClaudeTracker._composer_box_ctrl(c, target) is not None))
         return ctrl if ctrl.Exists(0, 0) else None
 
-    @staticmethod
-    def _is_input(c, target: Target) -> bool:
-        return c.ControlTypeName == "EditControl" and target.input_class in (c.ClassName or "")
+    @classmethod
+    def _is_input(cls, c, target: Target) -> bool:
+        if c.ControlTypeName != "EditControl" or target.input_class not in (c.ClassName or ""):
+            return False
+        return not target.box_required or cls._composer_box_ctrl(c, target) is not None
 
     @classmethod
     def _focused_input(cls, hwnd: int, target: Target):

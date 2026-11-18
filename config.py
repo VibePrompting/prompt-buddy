@@ -71,8 +71,12 @@ def load() -> dict:
 
 
 def save(cfg: dict) -> None:
+    """Writes a temporary file and swaps it in, so a reader on another thread (providers.py reads
+    the settings on every call) never sees a half-written file."""
     CFG_DIR.mkdir(parents=True, exist_ok=True)
-    CFG_PATH.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp = CFG_PATH.with_name(CFG_PATH.name + ".tmp")
+    tmp.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, CFG_PATH)
 
 
 def get_typesafe_key() -> str | None:
@@ -98,25 +102,46 @@ def set_typesafe_key(key: str) -> None:
             pass
 
 
-def get_api_key(provider: str = "anthropic") -> str | None:
-    """The provider's API key ("anthropic" | "openai"): Windows credential store, falling back to
-    ANTHROPIC_API_KEY / OPENAI_API_KEY."""
+def is_openai_host(base_url: str | None) -> bool:
+    """True for OpenAI's own API (api.openai.com or another *.openai.com host); no URL counts too."""
+    from urllib.parse import urlparse
+    host = (urlparse(base_url).hostname or "") if base_url else "api.openai.com"
+    return host == "openai.com" or host.endswith(".openai.com")
+
+
+def key_account(provider: str, base_url: str | None = None) -> str:
+    """The credential-store slot of a key. An OpenAI-compatible endpoint on another host has its
+    own slot ("openai@<host>"), so an OpenAI key is never sent to a third party."""
+    if provider != "openai" or is_openai_host(base_url):
+        return provider
+    from urllib.parse import urlparse
+    return f"openai@{urlparse(base_url).hostname or base_url}"
+
+
+def get_api_key(provider: str = "anthropic", base_url: str | None = None) -> str | None:
+    """The provider's API key ("anthropic" | "openai"; for "openai" the key of the base URL's host):
+    Windows credential store, falling back to ANTHROPIC_API_KEY / OPENAI_API_KEY (the latter only
+    for OpenAI's own host)."""
+    account = key_account(provider, base_url)
     try:
         import keyring
-        key = keyring.get_password(KEYRING_SERVICE, provider)
+        key = keyring.get_password(KEYRING_SERVICE, account)
         if key:
             return key
     except Exception:
         pass
+    if account != provider:
+        return None
     return os.environ.get(_KEY_ENV.get(provider, ""), "") or None
 
 
-def set_api_key(key: str, provider: str = "anthropic") -> None:
+def set_api_key(key: str, provider: str = "anthropic", base_url: str | None = None) -> None:
     import keyring
+    account = key_account(provider, base_url)
     if key:
-        keyring.set_password(KEYRING_SERVICE, provider, key)
+        keyring.set_password(KEYRING_SERVICE, account, key)
     else:
         try:
-            keyring.delete_password(KEYRING_SERVICE, provider)
+            keyring.delete_password(KEYRING_SERVICE, account)
         except Exception:
             pass

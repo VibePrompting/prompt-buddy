@@ -122,7 +122,44 @@ def main() -> int:
     check("Jev without a TypeSafe key is still refused",
           dlg.result() == 0 and dlg.jev_status.text() == i18n.t("s_jev_needs_key"), dlg.jev_status.text())
 
+    print("Review fixes")
+    KEYS.clear()
+    cfg = new_cfg(rewrite_model="claude-opus-5-5")
+    dlg = app.SettingsDialog(cfg)
+    dlg.llm.setCurrentIndex(dlg.llm.findData("openai"))
+    dlg.key.setText("sk-openai-key-000111")
+    dlg._save()
+    dlg = app.SettingsDialog(cfg)
+    dlg.llm.setCurrentIndex(dlg.llm.findData("anthropic"))
+    check("a custom Claude model survives switching to OpenAI and back",
+          models(dlg)["rewrite_model"] == "claude-opus-5-5", str(models(dlg)))
+    cfg = new_cfg(llm_provider="openai")
+    dlg = app.SettingsDialog(cfg)
+    dlg.base_url.setText("https://openrouter.ai/api/v1")
+    dlg._show_provider()
+    check("another host does not show the OpenAI key as set", dlg.key.placeholderText() != i18n.t("s_key_set"),
+          dlg.key.placeholderText())
+    dlg.key.setText("sk-or-key-222333")
+    dlg._save()
+    check("the key of another host goes to its own slot",
+          config.get_api_key("openai", "https://openrouter.ai/api/v1") == "sk-or-key-222333"
+          and config.get_api_key("openai") == "sk-openai-key-000111")
+    seen_url = []
+    orig_start = app.start_tool_keywords
+    app.start_tool_keywords = lambda c: seen_url.append(config.load().get("openai_base_url"))
+    try:
+        cfg = new_cfg(llm_provider="openai", recommend_auto_keywords=False)
+        dlg = app.SettingsDialog(cfg)
+        dlg.base_url.setText("http://localhost:11434/v1")
+        dlg.auto_keywords.setCurrentIndex(dlg.auto_keywords.findData(True))
+        dlg._save()
+    finally:
+        app.start_tool_keywords = orig_start
+    check("the keyword run starts after the settings are saved",
+          seen_url == ["http://localhost:11434/v1"], str(seen_url))
+
     print("Connection test")
+    KEYS.clear()
     calls = []
 
     def fake_ping(provider, cfg, key=None, base_url=None):

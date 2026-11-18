@@ -18,7 +18,6 @@ import time
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
-from urllib.parse import urlparse
 
 import config
 import usage
@@ -117,7 +116,17 @@ def ask_anthropic(client_factory, model: str, system: str, user: str, max_tokens
 
 # -- OpenAI and compatible ----------------------------------------------------------
 def _is_openai(base_url: str) -> bool:
-    return (urlparse(base_url).hostname or "").endswith("openai.com")
+    return config.is_openai_host(base_url)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Redirects are not followed: urllib would copy the Authorization header to the new host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
 
 
 def _error_message(raw: bytes) -> str:
@@ -140,7 +149,7 @@ def _post(url: str, body: dict, key: str | None, timeout: float) -> dict:
     for attempt in (1, 2):
         req = urllib.request.Request(url, data=data, method="POST", headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with _opener.open(req, timeout=timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as exc:
             if exc.code in _RETRY_STATUS and attempt == 1:
@@ -185,7 +194,7 @@ def ask_openai(model: str, system: str, user: str, max_tokens: int, schema: dict
     settings. A key is required for OpenAI's own endpoint; a compatible endpoint may run without."""
     cfg = config.load()
     base_url = (base_url or cfg.get("openai_base_url") or config.DEFAULTS["openai_base_url"]).rstrip("/")
-    key = key if key is not None else config.get_api_key("openai")
+    key = key if key is not None else config.get_api_key("openai", base_url)
     if not key and _is_openai(base_url):
         raise AnalysisError(tr("e_no_key"), fatal=True)
     body: dict = {"model": model, "max_completion_tokens": max_tokens, "messages": [
