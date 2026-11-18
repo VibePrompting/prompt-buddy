@@ -73,7 +73,37 @@ def test_targets() -> None:
     check("title with both: claude.ai wins (first match)",
           target_name("chrome.exe", "ChatGPT vs Claude - Claude") == "claude.ai")
     check("Claude desktop unchanged", target_name("claude.exe", "Claude") == "Claude desktop")
-    check("another browser tab: none", target_name("chrome.exe", "News") is None)
+    # 2026-11-18 probe: a named chatgpt.com chat's tab title is only the chat's name
+    check("a named chatgpt.com chat (title without ChatGPT)",
+          target_name("chrome.exe", "Advertising Real Estate Hungary - Google Chrome") == "chatgpt.com")
+    check("another browser tab: only the ChatGPT box is looked for (nothing shows without it)",
+          target_name("chrome.exe", "News") == "chatgpt.com")
+    web = next(t for t in tracker.TARGETS if t.name == "chatgpt.com")
+    check("any browser tab: the input is searched rarely (expensive tree)", web.refind_s is None)
+    check("not a browser: none", target_name("notepad.exe", "ChatGPT notes") is None)
+
+    print("Tab switch in the same window")
+
+    def retarget(proc: str, title: str, fg: int, hwnd: int, current: str | None) -> str | None:
+        orig = (tracker._pid_of, tracker._proc_name, tracker._title_of)
+        tracker._pid_of = lambda _h: 1
+        tracker._proc_name = lambda _p: proc
+        tracker._title_of = lambda _h: title
+        try:
+            cur = next((t for t in tracker.TARGETS if t.name == current), None)
+            t = tracker.retarget(fg, hwnd, cur)
+            return t.name if t else None
+        finally:
+            tracker._pid_of, tracker._proc_name, tracker._title_of = orig
+
+    check("ChatGPT tab -> Claude tab in the same window: switch to claude.ai",
+          retarget("chrome.exe", "Notes - Claude", 7, 7, "chatgpt.com") == "claude.ai")
+    check("Claude tab -> another tab in the same window: switch to chatgpt.com",
+          retarget("chrome.exe", "My chat - Google Chrome", 7, 7, "claude.ai") == "chatgpt.com")
+    check("same window, same surface: no switch",
+          retarget("chrome.exe", "Notes - Claude", 7, 7, "claude.ai") is None)
+    check("another window: switch", retarget("chatgpt.exe", "ChatGPT", 8, 7, "claude.ai") == "ChatGPT desktop")
+    check("unsupported window: no switch", retarget("notepad.exe", "x", 8, 7, "claude.ai") is None)
     check("assistant names", tracker.assistant_of("ChatGPT desktop") == tracker.assistant_of("chatgpt.com")
           == "ChatGPT" and tracker.assistant_of("Claude desktop") == "Claude"
           and tracker.assistant_of("") == "Claude")

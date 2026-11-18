@@ -55,7 +55,7 @@ class Target:
     processes: frozenset[str]
     input_class: str
     box_class: str
-    title_contains: str = ""      # for a browser: only the tab titled "Claude" counts
+    title_contains: str = ""      # for a browser: only a tab with this in its title counts
     reads_project: bool = False   # the project name can be read from the header's breadcrumb
     # a full input search is expensive in big trees (VS Code: 6000+ items, ~4 s): there we only
     # search again if the element found has disappeared; otherwise we just update its position
@@ -88,9 +88,12 @@ TARGETS: tuple[Target, ...] = (
            "messageInput_", "inputContainer_", refind_s=None, search_depth=60),
     Target("ChatGPT desktop", frozenset({"chatgpt.exe"}), CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
            assistant="ChatGPT", box_required=True),
-    # Assumption (not probed yet): chatgpt.com uses the same web app as the desktop app
+    # 2026-11-18 UIA probe (Chrome): the same input and box as the desktop app. A named chat's
+    # tab title is only the chat's name ("Advertising … - Google Chrome"), so any browser tab
+    # that is not claude.ai counts: the panel shows only where ChatGPT's box is found, and the
+    # search runs rarely (on switching to the window, then at most every HEAVY_RETRY_S).
     Target("chatgpt.com", BROWSERS, CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
-           title_contains="ChatGPT", assistant="ChatGPT", box_required=True),
+           assistant="ChatGPT", box_required=True, refind_s=None),
 )
 
 
@@ -198,6 +201,16 @@ def target_for(hwnd: int) -> Target | None:
         if name in t.processes and (not t.title_contains or t.title_contains in _title_of(hwnd)):
             return t
     return None
+
+
+def retarget(fg: int, hwnd: int, current: Target | None) -> Target | None:
+    """The surface to switch to, or None (stay). Another supported window in the foreground is a
+    switch; so is the same browser window showing another surface (a tab switch between
+    claude.ai and chatgpt.com keeps the window handle, only the title changes)."""
+    t = target_for(fg)
+    if t is None or (fg == hwnd and t is current):
+        return None
+    return t
 
 
 class ClaudeTracker(QThread):
@@ -384,10 +397,10 @@ class ClaudeTracker(QThread):
                 try:
                     # 1) switch to the supported window that came to the foreground (our own panel does not count)
                     fg = user32.GetForegroundWindow()
-                    if fg and fg != hwnd and _pid_of(fg) != self._own_pid:
-                        t = target_for(fg)
+                    if fg and _pid_of(fg) != self._own_pid:
+                        t = retarget(fg, hwnd, target)
                         if t is not None:
-                            if win is not None and inp is not None:
+                            if win is not None and inp is not None and fg != hwnd:
                                 found[hwnd] = (inp, box)
                             win, target, hwnd = auto.ControlFromHandle(fg), t, fg
                             inp, box = found.pop(fg, (None, None))
