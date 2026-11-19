@@ -95,6 +95,15 @@ def test_watcher() -> None:
     check("windows are separate", a[-1] == "same" and b[-1] == "same", f"{a} {b}")
 
     w = nextprompt.AnswerWatcher()
+    tail = "Pár tipp:\nA 10. pont\n54 minutes ago\nctx 30%"
+    a = [w.feed("A", tail, False, t) for t in (0.0, s + 0.1)]
+    moved = tail.replace("54", "55").replace("30%", "31%")
+    b = [w.feed("A", moved, False, t) for t in (60.0, 61.0, 60.0 + s + 0.1)]
+    check("a clock or counter changing is not a new answer", a[-1] == tail and b == [None] * 3, f"{a} {b}")
+    check("same_answer ignores numbers", nextprompt.same_answer(tail, moved)
+          and not nextprompt.same_answer(tail, tail + "\nmore text"))
+
+    w = nextprompt.AnswerWatcher()
     w.pause()
     got = [w.feed("A", "p", False, t) for t in (0.0, s + 0.1)]
     check("paused: nothing fires", w.paused and got == [None, None], str(got))

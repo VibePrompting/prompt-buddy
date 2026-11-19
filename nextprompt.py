@@ -13,6 +13,7 @@ them).
 from __future__ import annotations
 
 import hashlib
+import re
 
 import analyzer
 import config
@@ -50,8 +51,21 @@ def enabled(cfg: dict) -> bool:
     return cfg.get("mode") == "api" and bool(cfg.get("next_suggest", True))
 
 
+_DIGITS = re.compile(r"\d+")
+
+
+def _norm(text: str) -> str:
+    """Numbers out: clocks ("54 minutes ago", "15:06") and counters ("ctx 30%") change on their own
+    at the end of the conversation; they do not make a new answer (and a new paid call)."""
+    return _DIGITS.sub("#", text)
+
+
+def same_answer(a: str, b: str) -> bool:
+    return _norm(a) == _norm(b)
+
+
 def _hash(text: str) -> str:
-    return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()
+    return hashlib.sha1(_norm(text).encode("utf-8", "replace")).hexdigest()
 
 
 class AnswerWatcher:
@@ -66,7 +80,7 @@ class AnswerWatcher:
 
     def feed(self, key: str, tail: str, busy: bool, now: float) -> str | None:
         prev = self._seen.get(key)
-        if prev is None or prev[0] != tail or busy:
+        if prev is None or not same_answer(prev[0], tail) or busy:
             self._seen[key] = (tail, now)
             return None
         if self.paused or not tail.strip() or now - prev[1] < STABLE_S:

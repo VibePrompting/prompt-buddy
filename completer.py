@@ -95,6 +95,9 @@ class PhraseModel:
         try:
             for r in journal.read_all():
                 if r.get("type") == "session":
+                    sugg = r.get("suggestion")
+                    if sugg and not sugg.get("edited"):
+                        continue        # an accepted suggestion the user did not edit: not their writing
                     texts.append(r.get("final_text", ""))
                     texts += [a.get("text", "") for a in r.get("analyses", [])]
         except OSError:

@@ -36,6 +36,7 @@ import jev_client
 import journal
 import lang
 import modes
+import nextprompt
 import weekly
 from learner import Learner
 import promptlog
@@ -62,6 +63,7 @@ PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
 HOP_MS = 320         # the ghost hops on a better score and on an accepted suggestion
 RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # colours of the native settings window and of the dot
+SUGGEST_DOT = "#7cb8ff"     # the ghost's second dot: next-prompt suggestions are ready
 
 
 class SuggestionBubble(QFrame):
@@ -269,6 +271,7 @@ class Bubble(QWidget):
         self.setToolTip("Prompt Buddy")
         self._tick = 0
         self._pending = False
+        self._suggest = False
         self._anim = QTimer(self)
         self._anim.timeout.connect(self._step)
         self._anim.start(80)
@@ -297,7 +300,16 @@ class Bubble(QWidget):
     def set_pending(self, pending: bool) -> None:
         """Small dot: the previous sent prompt is waiting for feedback."""
         self._pending = pending
-        self.setToolTip(t("bubble_pending") if pending else "Prompt Buddy")
+        self._update_tip()
+
+    def set_suggest(self, ready: bool) -> None:
+        """Second dot (opposite corner): suggestions for the next prompt are ready."""
+        self._suggest = ready
+        self._update_tip()
+
+    def _update_tip(self) -> None:
+        self.setToolTip(t("bubble_suggest") if self._suggest
+                        else t("bubble_pending") if self._pending else "Prompt Buddy")
         self.update()
 
     def paintEvent(self, _event) -> None:
@@ -310,6 +322,11 @@ class Bubble(QWidget):
             p.setPen(Qt.NoPen)
             p.setBrush(QColor(AMBER))
             p.drawEllipse(QRectF(ORB - 17, 9, 8, 8))
+        if self._suggest:
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(SUGGEST_DOT))
+            p.drawEllipse(QRectF(9, 9, 8, 8))
 
     def enterEvent(self, _event) -> None:
         self._hover = True
@@ -772,10 +789,13 @@ class InputPanel(QWidget):
     theme_changed = Signal()        # new theme (⚙): the orb, the edge and the notification are updated too
     level_changed = Signal(float)   # brightness from the score (0–1) for the edge glow
     cheer = Signal()                # the score improved or a suggestion was accepted: the ghost hops
+    sent = Signal(str)              # a prompt was sent (next-prompt suggestions: not an answer yet)
+    settings_saved = Signal()       # the ⚙ window closed (next-prompt suggestions: switch, key)
 
     def __init__(self, deliver, cfg: dict) -> None:
         super().__init__()
         self._deliver, self.cfg = deliver, cfg
+        self._suggestions: list[dict] = []     # next-prompt suggestions: {"text", "score"}
         self._session: dict | None = None      # the log's current session
         self._delivering: tuple[str, bool, bool] | None = None   # (text, send, from saved)
         self._analyzed_text = ""
@@ -973,6 +993,24 @@ class InputPanel(QWidget):
         pv.addStretch()
         self.pv_row.hide()
         ph.addWidget(self.pv_row)
+
+        # next-prompt suggestions: above the empty editor (Tab: the first, Alt+1…3: the chosen one)
+        self.sugg_box = QWidget(objectName="suggBox")
+        sb = QVBoxLayout(self.sugg_box)
+        sb.setContentsMargins(0, 0, 0, 0)
+        sb.setSpacing(2)
+        self.sugg_rows: list[QLabel] = []
+        for i in range(nextprompt.MAX_ITEMS):
+            row = QLabel(objectName="suggRow")
+            row.setWordWrap(True)
+            row.setCursor(Qt.PointingHandCursor)
+            row.mousePressEvent = lambda _e, i=i: self._accept_suggestion(i)
+            sb.addWidget(row)
+            self.sugg_rows.append(row)
+        self.sugg_hint = QLabel(objectName="sugg_hint")
+        sb.addWidget(self.sugg_hint)
+        self.sugg_box.hide()
+        ph.addWidget(self.sugg_box)
 
         ph.addWidget(self.edit)
         # skill / agent / command suggestions: one line under the box (Ctrl+Space: insert, Ctrl+Shift+Space: dismiss)
@@ -1314,6 +1352,14 @@ class InputPanel(QWidget):
             if key == Qt.Key_F5:
                 self._manual_rerun()
                 return True
+            # next-prompt suggestions (only in the empty editor, so Tab is free here)
+            if self.suggestions_shown():
+                if key == Qt.Key_Tab and not mods:
+                    self._accept_suggestion(0)
+                    return True
+                if mods & Qt.AltModifier and int(Qt.Key_1) <= int(key) <= int(Qt.Key_9):
+                    self._accept_suggestion(int(key) - int(Qt.Key_1))
+                    return True
             # skill suggestions: their own key (Tab belongs to predictive text, the blue suggestion and the guided
             # card), so it works in every theme and next to every other suggestion
             if key == Qt.Key_Space and self._rec and \
@@ -1363,12 +1409,15 @@ class InputPanel(QWidget):
     def on_delivered(self, ok: bool, message: str) -> None:
         self.edit.setEnabled(True)
         if ok:
+            if self._delivering and self._delivering[1]:
+                self.sent.emit(self._delivering[0])
             self._log_delivery()
             if not self._delivering or not self._delivering[2]:
                 self._suppress = True
                 self.edit.clear()
                 self._suppress = False
                 self._reset_suggestions()
+                self._render_suggestions()
             self._delivering = None
             self._show_tab(0)
             self.hide()
@@ -1400,7 +1449,9 @@ class InputPanel(QWidget):
             self._session = None
         s.update(self._session_meta(text))
         self._log(journal.finish, s, "send" if send else "paste", text, scores)
-        self.vocab.add_text(text)          # the vocabulary learns from your own prompts
+        sugg = s.get("suggestion")
+        if not sugg or sugg.get("edited"):  # an unedited suggestion is not the user's writing
+            self.vocab.add_text(text)          # the vocabulary learns from your own prompts
         self.learner.refresh()             # new acceptances/rejections count immediately
         if not from_saved:
             self._vault_log(s)
@@ -1544,6 +1595,10 @@ class InputPanel(QWidget):
     def _on_text(self) -> None:
         if self._suppress:
             return
+        sugg = self._session.get("suggestion") if self._session else None
+        if sugg and not sugg.get("edited"):
+            sugg["edited"] = True              # typed by hand: from now on it is the user's writing
+        self._render_suggestions()
         self._hide_preview()
         self._after = None
         self._seq += 1          # the result of the running analysis/rewrite is stale
@@ -1706,6 +1761,7 @@ class InputPanel(QWidget):
         if not target or target == self._target:
             return
         old, self._target = self._target, target
+        self.clear_suggestions()               # they belong to the other surface's chat
         self.setToolTip(f"Prompt Buddy · {target}")
         self.edit.setPlaceholderText(t("placeholder", hint=t("hint", app=self._app())))
         if hasattr(self, "rec_line"):      # the old surface's suggestion may not be launchable here
@@ -1784,6 +1840,61 @@ class InputPanel(QWidget):
         self._new_q = len(new[:3])
         self._update_q_toggle()
         self._set_status(t("covered_gone", n=gone) if gone else "")
+
+    # -- next-prompt suggestions ---------------------------------------------
+    def set_suggestions(self, items: list[dict]) -> None:
+        """2–3 suggestions for the next prompt ({"text", "score"}); shown only in the empty editor."""
+        self._suggestions = list(items)[:nextprompt.MAX_ITEMS]
+        self._render_suggestions()
+
+    def clear_suggestions(self) -> None:
+        self._suggestions = []
+        self._render_suggestions()
+
+    def suggestions_shown(self) -> bool:
+        """Never over a draft, and not in a guided theme (there Alt+1…9 answer the questions)."""
+        return bool(self._suggestions) and not self._guided and not self.edit.toPlainText().strip()
+
+    def _render_suggestions(self) -> None:
+        show = self.suggestions_shown()
+        if show:
+            for i, row in enumerate(self.sugg_rows):
+                if i < len(self._suggestions):
+                    it = self._suggestions[i]
+                    row.setText(f"<b>{i + 1}</b> · {html.escape(it['text'])} · <i>{it['score']}</i>")
+                    row.show()
+                else:
+                    row.hide()
+            self.sugg_hint.setText(t("sugg_hint"))
+        if show != self.sugg_box.isVisibleTo(self):
+            self.sugg_box.setVisible(show)
+            self._relayout()
+
+    def _accept_suggestion(self, i: int) -> None:
+        """Inserts the chosen suggestion with its score. Nothing starts on its own afterwards (no
+        predictive text, scoring, questions or fixes) until the user types by hand."""
+        if not self.suggestions_shown() or not 0 <= i < len(self._suggestions):
+            return
+        item = self._suggestions[i]
+        self._suggestions = []
+        for timer in (self.timer, self.deep_timer, self.ctimer):
+            timer.stop()
+        self._seq += 1                         # running analyses and completions are stale
+        self._cseq += 1
+        self._reset_suggestions()
+        self._suppress = True
+        self.edit.setPlainText(item["text"])
+        self.edit.moveCursor(QTextCursor.MoveOperation.End)
+        self._suppress = False
+        self._set_ghost("", item["text"])
+        self._session = journal.new_session(self.cfg["mode"])
+        self._session["suggestion"] = {"text": item["text"], "edited": False}
+        self._scores = {"score": item["score"], "scores": {}}
+        self._render_scores(self._scores)
+        self._update_lang(item["text"])
+        self._render_suggestions()
+        self.cheer.emit()
+        self.edit.setFocus()
 
     def _reset_suggestions(self, keep_scores: bool = False) -> None:
         self._qs, self._filled = [], []
@@ -2723,6 +2834,7 @@ class InputPanel(QWidget):
     def _open_settings(self) -> None:
         self._settings = SettingsDialog(self.cfg, self.apply_theme, self.apply_dark)
         self._settings.exec()
+        self.settings_saved.emit()
         if not self.cfg.get("fix_spelling", True):     # the spelling suggestions already highlighted go too
             self._edits = [e for e in self._edits if e["category"] != "helyesiras"]
             self._render_fixes()
@@ -2764,6 +2876,16 @@ class Controller:
             self.panel.set_pending(journal.pending_feedback())
         except OSError:
             pass
+        # next-prompt suggestions: the tracker reads the end of the conversation
+        self.answers = nextprompt.AnswerWatcher()
+        self._now = time.monotonic
+        self._conv_key = ""
+        self._sugg_tail = ""                    # the answer the shown suggestions were made for
+        self._sugg_workers: set[Worker] = set()
+        tracker.conversation.connect(self._on_conversation)
+        self.panel.sent.connect(self.answers.sent)
+        self.panel.settings_saved.connect(self._settings_saved)
+        tracker.set_reading(nextprompt.enabled(cfg))
 
     def _theme_changed(self) -> None:
         self.bubble.update()
@@ -2774,7 +2896,52 @@ class Controller:
         self.panel_wanted = not self.panel_wanted
         self.apply()
         if self.panel_wanted:
+            self.bubble.set_suggest(False)      # seen: the suggestions are in the panel
             self.panel.open()
+
+    # -- next-prompt suggestions ---------------------------------------------
+    def _on_conversation(self, key: str, tail: str, busy: bool) -> None:
+        """The tracker read the end of the conversation (about once a second)."""
+        if key != self._conv_key:
+            self._conv_key = key
+            self._clear_suggestions()           # another window or chat
+        elif self._sugg_tail and not nextprompt.same_answer(self._sugg_tail, tail):
+            self._clear_suggestions()           # a new answer is being written
+        fired = self.answers.feed(key, tail, busy, self._now())
+        if fired is None or not nextprompt.enabled(self.cfg):
+            return
+        cfg, mode = dict(self.cfg), self.panel._mode_text()
+        try:
+            context = vault.load_context(cfg["vault_path"], self.panel._project)
+        except OSError:
+            context = ""
+        examples = nextprompt.style_examples()
+        w = Worker(0, lambda: nextprompt.run(fired, cfg, self.answers, mode, context, examples))
+        self._sugg_workers.add(w)
+        w.done.connect(lambda _s, res, _e, w=w, key=key, tail=fired: self._suggested(w, key, tail, res))
+        w.start()
+
+    def _suggested(self, w: Worker, key: str, tail: str, items) -> None:
+        self._sugg_workers.discard(w)
+        if not items or key != self._conv_key:
+            return
+        self._sugg_tail = tail
+        self.panel.set_suggestions(items)
+        if not self.panel.isVisible():
+            self.bubble.set_suggest(True)
+
+    def _clear_suggestions(self) -> None:
+        self._sugg_tail = ""
+        self.panel.clear_suggestions()
+        self.bubble.set_suggest(False)
+
+    def _settings_saved(self) -> None:
+        """A new key or switch: suggestions may run again (a fatal error paused them)."""
+        self.answers.resume()
+        on = nextprompt.enabled(self.cfg)
+        self.tracker.set_reading(on)
+        if not on:
+            self._clear_suggestions()
 
     def on_delivered(self, ok: bool, message: str) -> None:
         self.panel.on_delivered(ok, message)

@@ -1,0 +1,243 @@
+"""Next-prompt suggestions in the panel, the dot on the ghost and the Controller's flow.
+
+Run:
+    python tests/test_next_prompt_ui.py
+
+No API calls: every model call (analyzer._ask_full) is replaced by a fake that records its kind and
+fails; the suggestion call (nextprompt.run) is replaced by a fake that returns fixed items. The
+panel is built without a screen (offscreen) with a temporary vault, settings and journal.
+Exit code: 0 = all checks passed, 1 = at least one failed.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="pb_nextprompt_ui_"))
+config.CFG_DIR = TMP / "cfg"
+config.CFG_PATH = config.CFG_DIR / "config.json"
+
+from PySide6.QtCore import QEvent, Qt  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+import analyzer  # noqa: E402
+import completer  # noqa: E402
+import i18n  # noqa: E402
+import journal  # noqa: E402
+import nextprompt  # noqa: E402
+
+journal.LOG_DIR = TMP / "log"
+FAILS: list[str] = []
+CALLS: list[str] = []          # kinds of the model calls that were started
+ITEMS = [{"text": "Make the zip file from the Speedtest Tools folder", "score": 82},
+         {"text": "Check whether Outlook blocks the .ps1 attachments", "score": 74},
+         {"text": "Write a short e-mail to go with the attachment", "score": 69}]
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
+    if not ok:
+        FAILS.append(name)
+
+
+def fake_ask_full(model, system, user, max_tokens, schema=None, effort=None, timeout=None,
+                  kind="other", cached_prefix=""):
+    CALLS.append(kind)
+    raise analyzer.AnalysisError("no API in tests")
+
+
+analyzer._ask_full = fake_ask_full
+
+
+def wait(app, ms: int, until=None) -> None:
+    end = time.time() + ms / 1000
+    while time.time() < end:
+        app.processEvents()
+        if until is not None and until():
+            return
+        time.sleep(0.01)
+
+
+def key(widget, k, mods=Qt.NoModifier) -> None:
+    QApplication.sendEvent(widget, QKeyEvent(QEvent.KeyPress, k, mods))
+
+
+def new_cfg(**kw) -> dict:
+    (TMP / "vault").mkdir(exist_ok=True)
+    return {**config.DEFAULTS, "vault_path": str(TMP / "vault"), "vault_log": False, "mode": "api",
+            "complete_mode": "ai", "pause_ms": 50, "min_chars": 10, "panel_theme": "classic", **kw}
+
+
+def new_panel(pb, **kw):
+    panel = pb.InputPanel(lambda *_a: None, new_cfg(**kw))
+    panel.cover(640, 90)
+    panel.show()
+    panel.set_target("Claude desktop")
+    return panel
+
+
+def test_panel(app, pb) -> None:
+    print("In the panel")
+    panel = new_panel(pb)
+    panel.set_suggestions(ITEMS)
+    check("shown in an empty editor", panel.suggestions_shown())
+    check("the hint line is there", i18n.t("sugg_hint") in panel.sugg_box.findChild(pb.QLabel, "sugg_hint").text())
+
+    panel.edit.setPlainText("my own draft")
+    check("not shown over a draft", not panel.suggestions_shown())
+    check("the draft is kept", panel.edit.toPlainText() == "my own draft")
+    panel.edit.clear()
+    check("shown again when the editor is empty", panel.suggestions_shown())
+
+    guided = new_panel(pb, panel_theme="clean_card")
+    guided.set_suggestions(ITEMS)
+    check("not shown in a guided theme", guided._guided and not guided.suggestions_shown())
+
+    panel.set_target("chatgpt.com")
+    check("another surface: the old suggestions go", not panel.suggestions_shown())
+
+
+def test_accept(app, pb) -> None:
+    print("Accepting")
+    panel = new_panel(pb)
+    panel.set_suggestions(ITEMS)
+    panel.edit.setFocus()
+    CALLS.clear()
+    key(panel.edit, Qt.Key_Tab)
+    check("Tab accepts the first", panel.edit.toPlainText() == ITEMS[0]["text"], panel.edit.toPlainText())
+    check("its score is shown", panel._scores == {"score": 82, "scores": {}}, str(panel._scores))
+    check("the list is gone after accepting", not panel.suggestions_shown())
+    check("no timer is running", not (panel.timer.isActive() or panel.deep_timer.isActive()
+                                      or panel.ctimer.isActive()))
+    wait(app, 800)
+    check("no call after accepting (no prediction, scoring, questions, fixes)", CALLS == [], str(CALLS))
+    s = panel._session
+    check("the session remembers the suggestion, unedited",
+          s is not None and s.get("suggestion") == {"text": ITEMS[0]["text"], "edited": False}, str(s))
+
+    panel.edit.moveCursor(panel.edit.textCursor().MoveOperation.End)
+    panel.edit.insertPlainText(" now")
+    check("a hand keystroke brings the analysis back", panel.timer.isActive())
+    check("the suggestion counts as edited", panel._session["suggestion"]["edited"] is True)
+    wait(app, 800, until=lambda: "score" in CALLS)
+    check("the scoring call starts after typing", "score" in CALLS, str(CALLS))
+
+    panel = new_panel(pb)
+    panel.set_suggestions(ITEMS)
+    panel.edit.setFocus()
+    key(panel.edit, Qt.Key_2, Qt.AltModifier)
+    check("Alt+2 accepts the second", panel.edit.toPlainText() == ITEMS[1]["text"], panel.edit.toPlainText())
+    panel.edit.clear()
+    panel.set_suggestions(ITEMS[:1])
+    key(panel.edit, Qt.Key_3, Qt.AltModifier)
+    check("Alt+3 with one suggestion does nothing", panel.edit.toPlainText() == "")
+
+
+def test_bubble(app, pb) -> None:
+    print("The dot on the ghost")
+    b = pb.Bubble(lambda: None)
+    b.set_suggest(True)
+    check("dot on: its tooltip", b.toolTip() == i18n.t("bubble_suggest"), b.toolTip())
+    b.set_suggest(False)
+    check("dot off: the plain tooltip", b.toolTip() == "Prompt Buddy")
+
+
+def test_controller(app, pb) -> None:
+    print("The Controller")
+    import tracker
+    runs: list[tuple] = []
+
+    def fake_run(tail, cfg, watcher, mode="", context="", examples=None):
+        runs.append((tail, mode, context, examples))
+        return list(ITEMS)
+
+    orig = nextprompt.run
+    nextprompt.run = fake_run
+    try:
+        ctrl = pb.Controller(tracker.ClaudeTracker(os.getpid()), new_cfg())
+        clock = [100.0]
+        ctrl._now = lambda: clock[0]
+        tail = "Pár tipp:\nA 10. pont (Folytatási prompt)\n54 minutes ago"
+
+        def feed(t: str, at: float, busy: bool = False, k: str = "Claude desktop:1") -> None:
+            clock[0] = at
+            ctrl._on_conversation(k, t, busy)
+
+        feed(tail, 100.0)
+        feed(tail, 100.0 + nextprompt.STABLE_S + 0.1)
+        wait(app, 2000, until=lambda: ctrl.panel.suggestions_shown())
+        check("a finished answer: one suggestion call", len(runs) == 1, str(len(runs)))
+        check("the suggestions reach the panel", ctrl.panel.suggestions_shown())
+        check("the dot shows", ctrl.bubble._suggest is True)
+        check("the call gets the panel's mode text, the context and style examples",
+              bool(runs) and runs[0][1] == ctrl.panel._mode_text() and isinstance(runs[0][2], str)
+              and isinstance(runs[0][3], list))
+
+        feed(tail.replace("54 minutes", "55 minutes"), 200.0)
+        feed(tail.replace("54 minutes", "55 minutes"), 200.0 + nextprompt.STABLE_S + 0.1)
+        wait(app, 300)
+        check("a changing clock is not a new answer: no new call, suggestions stay",
+              len(runs) == 1 and ctrl.panel.suggestions_shown(), str(len(runs)))
+
+        ctrl.toggle_panel()
+        check("opening the panel clears the dot", ctrl.bubble._suggest is False)
+        ctrl.toggle_panel()
+
+        feed(tail + "\nA new answer is being written", 300.0, busy=True)
+        check("a new answer starting clears the old suggestions", not ctrl.panel.suggestions_shown())
+
+        ctrl.panel.set_suggestions(ITEMS)
+        feed("other chat", 400.0, k="chatgpt.com:2")
+        check("another window clears them too", not ctrl.panel.suggestions_shown())
+
+        ctrl.panel.sent.emit("fix the zip")
+        check("a sent prompt is passed to the watcher", ctrl.answers._sent == "fix the zip")
+
+        ctrl.answers.pause()
+        ctrl.panel.settings_saved.emit()
+        check("saving the settings resumes after a fatal error", not ctrl.answers.paused)
+        ctrl.cfg["next_suggest"] = False
+        ctrl.panel.settings_saved.emit()
+        check("switched off: the tracker stops reading", ctrl.tracker._reading is False)
+    finally:
+        nextprompt.run = orig
+
+
+def test_learning() -> None:
+    print("Learning")
+    for text, sugg in (("zebrafish edited", {"text": "x", "edited": True}),
+                       ("quokka unedited", {"text": "quokka unedited", "edited": False})):
+        s = journal.new_session("altalanos")
+        s["suggestion"] = sugg
+        journal.finish(s, "send", text, None)
+    m = completer.PhraseModel()
+    m.build(str(TMP / "vault"))
+    check("an edited suggestion is the user's writing", m.count("zebrafish") > 0)
+    check("an unedited one is not learned", m.count("quokka") == 0)
+
+
+def main() -> int:
+    app = QApplication.instance() or QApplication([])
+    i18n.set_language("en")
+    import app as pb
+    test_panel(app, pb)
+    test_accept(app, pb)
+    test_bubble(app, pb)
+    test_controller(app, pb)
+    test_learning()
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
+    return 0 if not FAILS else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
