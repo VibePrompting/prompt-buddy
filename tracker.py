@@ -65,6 +65,12 @@ class Target:
     # the input counts only inside the box: "ProseMirror" alone also matches other editors
     # (ChatGPT canvas, other sites), whose content a hand-over (Ctrl+A, Ctrl+V) would replace
     box_required: bool = False
+    # reading the end of the conversation (next-prompt suggestions): the conversation container is
+    # the input's ancestor with a class token starting with conv_class (else conv_up levels up);
+    # busy_names: element names that mean the answer is still being written
+    conv_class: str = ""
+    conv_up: int = 8
+    busy_names: tuple[str, ...] = ()
 
 
 # ChatGPT (UIA probe of the desktop app, 2026-11-18): the input is an EditControl of class
@@ -72,28 +78,37 @@ class Target:
 # exists after the window has been in the foreground (like Claude's app).
 CHATGPT_INPUT_CLASS = "ProseMirror"
 CHATGPT_BOX_CLASS = "ComposerLayoutBody-"
+# conversation containers (UIA probes 2026-11-19): Claude's chat panel, Claude Code's chat, ChatGPT's
+# scrolling thread (desktop and web); the "still answering" signs seen next to the input
+CLAUDE_CONV_CLASS = "epitaxy-chat-panel"
+CLAUDE_BUSY = ("Stop response", "Stop")                       # assumed (not probed yet)
+CHATGPT_CONV_CLASS = "scrollContainer-"
+CHATGPT_BUSY = ("Leállítás", "Stop", "Stop streaming")       # "Leállítás" seen; English assumed
 BROWSERS = frozenset({"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"})
 
 # The order matters: the first match wins (a tab titled with both names stays claude.ai).
 TARGETS: tuple[Target, ...] = (
     Target("Claude desktop", frozenset({"claude.exe"}), INPUT_CLASS, COMPOSER_CLASS,
-           reads_project=True),
+           reads_project=True, conv_class=CLAUDE_CONV_CLASS, busy_names=CLAUDE_BUSY),
     # Assumption (2026-10-14, not verified): claude.ai's web UI uses the same input box as
     # the desktop app (which shows claude.ai in Electron).
     Target("claude.ai", BROWSERS,
-           INPUT_CLASS, COMPOSER_CLASS, title_contains="Claude", reads_project=True),
+           INPUT_CLASS, COMPOSER_CLASS, title_contains="Claude", reads_project=True,
+           conv_class=CLAUDE_CONV_CLASS, busy_names=CLAUDE_BUSY),
     # 2026-10-14 UIA probe: EditControl "Message input", class "messageInput_…",
     # box "inputContainer_…" in Claude Code's webview
     Target("Claude Code (VS Code)", frozenset({"code.exe", "code - insiders.exe"}),
-           "messageInput_", "inputContainer_", refind_s=None, search_depth=60),
+           "messageInput_", "inputContainer_", refind_s=None, search_depth=60,
+           conv_class="chatContainer_", busy_names=("Claude is working",)),
     Target("ChatGPT desktop", frozenset({"chatgpt.exe"}), CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
-           assistant="ChatGPT", box_required=True),
+           assistant="ChatGPT", box_required=True, conv_class=CHATGPT_CONV_CLASS, busy_names=CHATGPT_BUSY),
     # 2026-11-18 UIA probe (Chrome): the same input and box as the desktop app. A named chat's
     # tab title is only the chat's name ("Advertising … - Google Chrome"), so any browser tab
     # that is not claude.ai counts: the panel shows only where ChatGPT's box is found, and the
     # search runs rarely (on switching to the window, then at most every HEAVY_RETRY_S).
     Target("chatgpt.com", BROWSERS, CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
-           assistant="ChatGPT", box_required=True, refind_s=None),
+           assistant="ChatGPT", box_required=True, refind_s=None,
+           conv_class=CHATGPT_CONV_CLASS, busy_names=CHATGPT_BUSY),
 )
 
 
@@ -213,11 +228,131 @@ def retarget(fg: int, hwnd: int, current: Target | None) -> Target | None:
     return t
 
 
+SIDEBAR_MARGIN = 80          # px: texts further left than the input are the sidebar
+CONV_POLL_S = 1.0            # reading the end of the conversation at most this often
+LIST_KIDS = 8                # an element with more children than this is a list (of messages): step in
+CONV_MAX_CALLS = 60          # at most this many UIA queries per read (Claude Code's chat has 6000+ items)
+_TREE_CHILDREN, _TREE_DESCENDANTS = 2, 4      # UIA TreeScope values
+
+
+def _conv_scope(inp, target: Target):
+    """The conversation container above the input (by class token, else conv_up levels up)."""
+    c, last = inp, inp
+    for i in range(14):
+        c = c.GetParentControl()
+        if c is None:
+            break
+        last = c
+        if target.conv_class and any(tok.startswith(target.conv_class)
+                                     for tok in (c.ClassName or "").split()):
+            return c
+        if not target.conv_class and i + 1 == target.conv_up:
+            return c
+    return last if not target.conv_class else None
+
+
+def _uia_query():
+    """(cache request: name, type, rect; "has a name" condition; true condition) for one read.
+    One FindAllBuildCache call returns many elements with these already fetched: about 20× faster
+    than asking each element (2026-11-19: Claude desktop 0.96 s → 0.10 s)."""
+    import uiautomation.uiautomation as _u
+    uia = _u._AutomationClient.instance().IUIAutomation
+    req = uia.CreateCacheRequest()
+    for prop in (auto.PropertyId.NameProperty, auto.PropertyId.ControlTypeProperty,
+                 auto.PropertyId.BoundingRectangleProperty):
+        req.AddProperty(prop)
+    named = uia.CreateNotCondition(uia.CreatePropertyCondition(auto.PropertyId.NameProperty, ""))
+    return req, named, uia.CreateTrueCondition()
+
+
+def _elements(arr) -> list:
+    return [arr.GetElement(i) for i in range(arr.Length)] if arr is not None else []
+
+
+def read_conversation(inp, target: Target, max_depth: int = 6) -> tuple[str, bool] | None:
+    """The end of the conversation above the input (at most nextprompt.TAIL_CHARS characters,
+    top to bottom) and whether the answer is still being written; None if nothing was found or the
+    UI changed meanwhile. Goes bottom-up: steps into lists (of messages) from their last item and
+    fetches each item's named elements in one call, stopping once it has enough text, so a long
+    chat costs about as much as a short one."""
+    import nextprompt
+    try:
+        scope = _conv_scope(inp, target)
+        if scope is None:
+            return None
+        ir = inp.BoundingRectangle
+        req, named, true = _uia_query()
+        texts: list[tuple[int, int, str]] = []
+        seen: set[tuple[int, int, str]] = set()     # a text nested in a text has the same name and place
+        busy = False
+        chars = 0
+        calls = [CONV_MAX_CALLS]
+
+        def query(el, tree_scope: int, cond) -> list | None:
+            calls[0] -= 1
+            return _elements(el.FindAllBuildCache(tree_scope, cond, req)) if calls[0] >= 0 else None
+
+        def take(e) -> bool:                  # False: enough text
+            nonlocal busy, chars
+            name = (e.CachedName or "").strip()
+            if not name:
+                return True
+            if name in target.busy_names:
+                busy = True
+            if e.CachedControlType == auto.ControlType.TextControl:
+                r = e.CachedBoundingRectangle
+                key = (r.top, r.left, name)
+                if (0 < r.top < ir.top and ir.left - SIDEBAR_MARGIN <= r.left < ir.right
+                        and key not in seen):
+                    seen.add(key)
+                    texts.append(key)
+                    chars += len(name) + 1
+                    return chars < nextprompt.TAIL_CHARS
+            return True
+
+        def visit(el, kids: list, depth: int) -> bool:     # False: stop the whole read
+            for k in reversed(kids):
+                r = k.CachedBoundingRectangle
+                if r.right <= r.left or r.bottom <= r.top:
+                    continue                  # invisible: costs no query
+                if r.left >= ir.right or r.right <= ir.left - SIDEBAR_MARGIN:
+                    continue                  # a side panel outside the input's column
+                if not take(k):
+                    return False
+                grand = query(k, _TREE_CHILDREN, true)
+                if grand is None:
+                    return False
+                if len(grand) > LIST_KIDS and depth > 0:
+                    if not visit(k, grand, depth - 1):
+                        return False
+                    continue
+                desc = query(k, _TREE_DESCENDANTS, named)
+                if desc is None:
+                    return False
+                for d in reversed(desc):
+                    if not take(d):
+                        return False
+            return True
+
+        root = scope.Element
+        kids = query(root, _TREE_CHILDREN, true)
+        if kids:
+            visit(root, kids, max_depth)
+    except Exception:
+        return None
+    if not texts:
+        return None
+    texts.sort(key=lambda v: (v[0], v[1]))
+    tail = "\n".join(t for _y, _x, t in texts)
+    return tail[-nextprompt.TAIL_CHARS:], busy
+
+
 class ClaudeTracker(QThread):
     """Runs on its own thread, because UIA calls are slower than a UI frame."""
 
     changed = Signal(object)    # State
     delivered = Signal(bool, str)   # (success, message)
+    conversation = Signal(str, str, bool)   # (window key, end of the conversation, still answering)
 
     def __init__(self, own_pid: int):
         super().__init__()
@@ -227,6 +362,11 @@ class ClaudeTracker(QThread):
         self._project = ""
         self._force_measure = False
         self._jobs: queue.Queue[tuple[str, bool]] = queue.Queue()
+        self._reading = False
+
+    def set_reading(self, on: bool) -> None:
+        """Read the end of the conversation (for next-prompt suggestions) or not."""
+        self._reading = on
 
     def remeasure(self) -> None:
         """Re-measure the input in the next cycle (e.g. after a resize ends)."""
@@ -390,6 +530,7 @@ class ClaudeTracker(QThread):
             target: Target | None = None
             found: dict[int, tuple] = {}     # hwnd -> (inp, box): no new search when switching back
             last_find = last_measure = last_project = last_focus = 0.0
+            next_conv = 0.0
             last_state = State()
             input_rect = None
             while self._running:
@@ -454,6 +595,15 @@ class ClaudeTracker(QThread):
                                 inp = box = None
                             else:
                                 self._measured_win = _window_rect(hwnd)
+                        # 4) the end of the conversation (next-prompt suggestions): only for the
+                        #    foreground window; a slow read is repeated less often
+                        if (self._reading and inp is not None and now >= next_conv
+                                and user32.GetForegroundWindow() == hwnd):
+                            t0 = time.time()
+                            res = read_conversation(inp, target)
+                            next_conv = time.time() + max(CONV_POLL_S, 4 * (time.time() - t0))
+                            if res is not None:
+                                self.conversation.emit(f"{target.name}:{hwnd}", res[0], res[1])
                     state = self._state(hwnd, input_rect, target)
                 except Exception:
                     # the UI restarted / the element was lost: search again
