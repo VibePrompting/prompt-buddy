@@ -185,6 +185,20 @@ def main() -> int:
     finally:
         providers.ping = orig
 
+    print("Next-prompt suggestions")
+    cfg = new_cfg()
+    dlg = app.SettingsDialog(cfg)
+    check("the switch is on by default", dlg.next_suggest.currentData() is True)
+    dlg.next_suggest.setCurrentIndex(dlg.next_suggest.findData(False))
+    dlg._save()
+    check("switching it off is saved", cfg["next_suggest"] is False
+          and json.loads(config.CFG_PATH.read_text(encoding="utf-8"))["next_suggest"] is False)
+    dlg = app.SettingsDialog(new_cfg())
+    check("its model row shows the Claude preset", "suggest_model" in dlg.models
+          and dlg.models["suggest_model"].currentText() == "claude-haiku-5-5")
+    dlg.llm.setCurrentIndex(dlg.llm.findData("openai"))
+    check("and follows the OpenAI preset", dlg.models["suggest_model"].currentText() == "gpt-6-luna")
+
     print("Provider-neutral texts")
     check("mode text does not name Claude", "Claude" not in i18n.t("s_mode_api"), i18n.t("s_mode_api"))
     check("scoring default does not name Haiku", "Haiku" not in i18n.t("s_prov_haiku"), i18n.t("s_prov_haiku"))

@@ -77,6 +77,16 @@ Gépelés közben halvány szürke folytatás jelenik meg a kurzor után. **Tab*
 el, **két gyors Tab** a teljes javaslatot, **Ctrl+→** a következő szót. Két forrásból dolgozik:
 a saját szókincsedből (helyben, ingyen, offline is) és választhatóan egy AI-mondatbefejezésből.
 
+### Következő-prompt javaslatok
+Amikor a Claude vagy a ChatGPT befejezi a válaszát, a Prompt Buddy kiolvassa a beszélgetés végét, és
+**2–3 javaslatot készít a következő promptodra**, már pontozva. Felhasználja, amit rólad tud: a
+korábbi promptjaidat, a kontextuskártyáidat, a projektet és a módot. A **kék pötty a szellemen**
+jelzi, hogy elkészültek; nyisd meg a panelt, és az üres beviteli mező fölött látod őket. A **Tab** az
+elsőt fogadja el, az **Alt+1…3** a választottat. Elfogadás után semmi sem indul magától (prediktív
+szöveg, pontozás, kérdések, javítások), amíg magad bele nem írsz. A javaslat sosem írja felül a
+vázlatodat, és az irányított témákban nem jelenik meg. Válaszonként egy olcsó hívás (Haiku 5.5 /
+GPT-6 Luna); a ⚙ Beállításokban kikapcsolható. `api` módban minden támogatott felületen működik.
+
 ### Skill-, agent- és parancsajánló
 A Claude-felületeken gépelés közben a mező alatt egy sor ajánl egy illő, **telepített** Claude Code
 skillt, agentet vagy parancsot, egymondatos magyarázattal (például ötlet tervezésekor a brainstorming skillt, hibakeresésnél
@@ -243,6 +253,8 @@ A tálcaikon menüje: **Beállítások**, **Heti összefoglaló (eddigi hét)**,
 | Esc | beillesztés az alkalmazás mezőjébe, küldés nélkül |
 | Tab | szellemszöveg: a következő szó; ha nincs szellemszöveg: a kék javaslat elfogadása |
 | Tab, Tab (gyorsan) | a teljes szellemszöveg elfogadása |
+| Tab (üres beviteli mező) | az első következő-prompt javaslat elfogadása |
+| Alt+1…3 (üres beviteli mező) | a választott következő-prompt javaslat elfogadása |
 | Ctrl+→ | a szellemszöveg következő szava |
 | Shift+Tab | a kék javaslat elvetése |
 | Ctrl+Space | a skill-/parancsajánlás beillesztése |
@@ -272,6 +284,7 @@ A ⚙ ablakban (vagy a `config.json` fájlban):
 | Helyesírási javaslatok | `fix_spelling` | be | |
 | Javaslat-buborék | `suggest_bubble` | be | ki: csak kiemelés, a javaslat súgóként |
 | Prediktív szöveg | `complete_mode` | `ai` | `off`, `local` (ingyenes, offline) vagy `ai` (helyi + AI) |
+| Következő-prompt javaslatok | `next_suggest` | be | minden válasz után 2–3 javaslat a következő promptodra (`api` mód); a beszélgetés végét is elküldi |
 | Skill-ajánló | `recommend_tools` | be | |
 | Automatikus kulcsszavak új skillekhez | `recommend_auto_keywords` | ki | Haiku 5.5, kb. 0,001 $ elemenként |
 | Prompt-napló a vaultba | `vault_log` | be | |
@@ -287,6 +300,7 @@ Alapértelmezett modellek feladatonként (USD millió tokenenként, bemenet / ki
 | Tisztázó kérdések (`questions_model`) | Haiku 5.5 (0,10 / 0,50) | `gpt-6-luna` |
 | Javítás 2. szinttől, átírás (`rewrite_model`) | Sonnet 5.5 (2 / 10) | `gpt-6.2-sol` (2 / 10) |
 | Prediktív szöveg (`complete_model`) | Haiku 4.5 | `gpt-6-luna` |
+| Következő-prompt javaslatok (`suggest_model`) | Haiku 5.5 | `gpt-6-luna` |
 | Skill-kulcsszavak (`keywords_model`) | Haiku 5.5 | `gpt-6-luna` |
 
 Az árak a szolgáltatók árlistáiról származnak (2026. november); használat előtt ott ellenőrizd őket.
@@ -313,12 +327,15 @@ angol mezőnevek is használhatók. A magyar elrendezés:
 
 - **Mi megy ki a gépről:** `api` módban a prompt szövege (és a kontextuskártyák, a mód szövege) a
   választott szolgáltatóhoz (Anthropic, OpenAI vagy a megadott kompatibilis végpont). A Jev
-  bekapcsolásakor a TypeSafe API-ra is. Offline módban semmi.
+  bekapcsolásakor a TypeSafe API-ra is. Bekapcsolt **következő-prompt javaslatoknál** (ez az
+  alapértelmezés) a beszélgetés vége is: az utolsó válasz és az utolsó üzeneted, legfeljebb kb.
+  5 000 karakter, válaszonként egyszer. Offline módban semmi.
 - **API-kulcsok:** a Windows Hitelesítőadat-kezelőben, soha nem fájlban vagy a vaultban.
 - **Helyi adatok** (`%APPDATA%\PromptBuddy\`): `config.json`, a napló (`naplo\`), a költségnapló
   (`usage\`). Ezek nem kerülnek a vaultba, és nem szinkronizálódnak.
 - **Költség:** a pontozás és a kérdések olcsó hívások (Haiku / Luna); a kék javaslatok és az
-  átírás az erősebb modell (Sonnet 5.5 / GPT-6.2 Sol). A program a gépelés közbeni újraelemzést
+  átírás az erősebb modell (Sonnet 5.5 / GPT-6.2 Sol); a következő-prompt javaslat válaszonként egy
+  olcsó hívás (Haiku 5.5 / Luna). A program a gépelés közbeni újraelemzést
   ritkítja, és a javaslatok állandó részét gyorsítótárazza (az OpenAI ezt automatikusan teszi). A tényleges költség a ⚙ ablak költségnaplójában látszik.
 
 ## Tesztek
@@ -362,6 +379,7 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | `tracker.py`, `winevents.py`, `winutil.py` | a Claude és a ChatGPT ablakainak és beviteli mezőjének követése (UI Automation) |
 | `analyzer.py` | az AI-munka: pontozás, kérdések, javaslatok, átírás |
 | `providers.py` | az AI-szolgáltatók: Anthropic, OpenAI és OpenAI-kompatibilis végpontok |
+| `nextprompt.py` | következő-prompt javaslatok: mikor ért véget egy válasz, a javaslathívás |
 | `jev_client.py` | a TypeSafe Jev pontozó kliense |
 | `completer.py` | prediktív szöveg (helyi szókincs + AI) |
 | `recommender.py`, `tools_catalog.py`, `tools_default.py` | a skill-/agent-/parancsajánló |

@@ -75,6 +75,16 @@ While you type, a faint grey continuation appears after the cursor. **Tab** acce
 **Tab twice quickly** accepts the whole suggestion, **Ctrl+→** accepts the next word. It draws on two
 sources: your own vocabulary (local, free, works offline) and, optionally, AI sentence completion.
 
+### Next-prompt suggestions
+When Claude or ChatGPT finishes an answer, Prompt Buddy reads the end of the conversation and prepares
+**2–3 suggestions for your next prompt**, already scored. They use what Prompt Buddy knows about you:
+your earlier prompts, your context cards, the project and the mode. A **blue dot on the ghost** shows
+that they are ready; open the panel and they are listed above the empty input box. **Tab** takes the
+first one, **Alt+1…3** the one you choose. After you accept one, nothing runs on its own (no
+predictive text, scoring, questions or fixes) until you type something yourself. Suggestions never
+replace a draft and are not shown in the guided themes. One cheap call per answer (Haiku 5.5 /
+GPT-6 Luna); switch it off in ⚙ Settings. Works in `api` mode on every supported surface.
+
 ### Skill, agent and command suggestions
 On the Claude surfaces, while you type, a line below the input box suggests a matching **installed**
 Claude Code skill, agent or command, with a one-line reason (for example the brainstorming skill when you plan an idea, or a
@@ -241,6 +251,8 @@ Tray icon menu: **Settings**, **Weekly summary (this week so far)**, **Quit**.
 | Esc | paste into the app's input box without sending |
 | Tab | ghost text: next word; without ghost text: accept the blue suggestion |
 | Tab, Tab (quickly) | accept the whole ghost text |
+| Tab (empty input box) | accept the first next-prompt suggestion |
+| Alt+1…3 (empty input box) | accept the chosen next-prompt suggestion |
 | Ctrl+→ | next word of the ghost text |
 | Shift+Tab | reject the blue suggestion |
 | Ctrl+Space | insert the suggested skill / command |
@@ -270,6 +282,7 @@ In the ⚙ window (or in `config.json`):
 | Spelling suggestions | `fix_spelling` | on | |
 | Suggestion bubble | `suggest_bubble` | on | off: highlight only, the suggestion appears as a tooltip |
 | Predictive text | `complete_mode` | `ai` | `off`, `local` (free, offline) or `ai` (local + AI) |
+| Next-prompt suggestions | `next_suggest` | on | after each answer, 2–3 suggestions for your next prompt (`api` mode); sends the end of the conversation |
 | Skill suggestions | `recommend_tools` | on | |
 | Auto keywords for new skills | `recommend_auto_keywords` | off | Haiku 5.5, about $0.001 per item |
 | Prompt log to the vault | `vault_log` | on | |
@@ -285,6 +298,7 @@ Default models per task (USD per million tokens, input / output):
 | Clarifying questions (`questions_model`) | Haiku 5.5 (0.10 / 0.50) | `gpt-6-luna` |
 | Fixes from level 2, rewrite (`rewrite_model`) | Sonnet 5.5 (2 / 10) | `gpt-6.2-sol` (2 / 10) |
 | Predictive text (`complete_model`) | Haiku 4.5 | `gpt-6-luna` |
+| Next-prompt suggestions (`suggest_model`) | Haiku 5.5 | `gpt-6-luna` |
 | Skill keywords (`keywords_model`) | Haiku 5.5 | `gpt-6-luna` |
 
 Prices from the providers' pricing pages (November 2026); check them there before relying on them.
@@ -311,12 +325,15 @@ may use English or Hungarian field names; both are understood.
 
 - **What leaves your machine:** in `api` mode, the prompt text (plus your context cards and the mode
   text) is sent to the chosen provider (Anthropic, OpenAI or the compatible endpoint you set); with
-  Jev enabled, also to the TypeSafe API. In offline mode, nothing.
+  Jev enabled, also to the TypeSafe API. With **next-prompt suggestions** on (the default), the end
+  of the conversation is sent too: the last answer and your last message, at most about 5 000
+  characters, once per answer. In offline mode, nothing.
 - **API keys:** stored in Windows Credential Manager, never in a file or in the vault.
 - **Local data** (`%APPDATA%\PromptBuddy\`): `config.json`, the log (`naplo\`) and the cost log
   (`usage\`). These do not go to the vault and are not synced.
 - **Cost:** scoring and questions are cheap calls (Haiku / Luna); blue suggestions and rewrites use
-  the stronger model (Sonnet 5.5 / GPT-6.2 Sol). Prompt Buddy limits re-analysis while you type and
+  the stronger model (Sonnet 5.5 / GPT-6.2 Sol); next-prompt suggestions are one cheap call per
+  answer (Haiku 5.5 / Luna). Prompt Buddy limits re-analysis while you type and
   caches the fixed part of the suggestion request (OpenAI caches it automatically). The actual cost is shown in the cost log in ⚙ Settings.
 
 ## Tests
@@ -362,6 +379,7 @@ window and can cost money. They are not part of the automatic test suite.
 | `tracker.py`, `winevents.py`, `winutil.py` | following the Claude and ChatGPT windows and input box (UI Automation) |
 | `analyzer.py` | the AI work: scoring, questions, suggestions, rewrite |
 | `providers.py` | the AI providers: Anthropic, OpenAI and OpenAI-compatible endpoints |
+| `nextprompt.py` | next-prompt suggestions: when an answer is finished, the suggestion call |
 | `jev_client.py` | client for the TypeSafe Jev scorer |
 | `completer.py` | predictive text (local vocabulary + AI) |
 | `recommender.py`, `tools_catalog.py`, `tools_default.py` | skill / agent / command suggestions |
