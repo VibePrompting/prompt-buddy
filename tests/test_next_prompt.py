@@ -1,0 +1,176 @@
+"""Next-prompt suggestions: the settings keys, when an answer counts as finished, the suggestion call.
+
+Run:
+    python tests/test_next_prompt.py
+
+No API calls: the model call (analyzer._ask_full) is replaced by a fake that records its arguments;
+the journal is written to a temporary folder. Exit code: 0 = all checks passed, 1 = at least one
+failed.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import config  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="pb_nextprompt_"))
+config.CFG_DIR = TMP / "cfg"
+config.CFG_PATH = config.CFG_DIR / "config.json"
+
+import analyzer  # noqa: E402
+import journal  # noqa: E402
+import nextprompt  # noqa: E402
+import usage  # noqa: E402
+
+journal.LOG_DIR = TMP / "naplo"
+FAILS: list[str] = []
+CALLS: list[dict] = []
+ANSWER = {"items": []}
+
+
+def check(name: str, ok: bool, detail: str = "") -> None:
+    print(f"  [{'OK' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
+    if not ok:
+        FAILS.append(name)
+
+
+def fake_ask_full(model, system, user, max_tokens, schema=None, effort=None, timeout=None,
+                  kind="other", cached_prefix=""):
+    CALLS.append({"model": model, "system": system, "user": user, "schema": schema, "kind": kind})
+    if isinstance(ANSWER, Exception):
+        raise ANSWER
+    return json.dumps(ANSWER), "end_turn"
+
+
+analyzer._ask_full = fake_ask_full
+
+
+def test_settings() -> None:
+    print("Settings keys")
+    check("next-prompt suggestions are on by default", config.DEFAULTS["next_suggest"] is True)
+    check("its own task model", "suggest_model" in config.MODEL_KEYS
+          and config.DEFAULTS["suggest_model"] == "claude-haiku-5-5")
+    check("the OpenAI preset", config.PRESETS["openai"]["suggest_model"] == "gpt-6-luna")
+    check("the Claude preset", config.PRESETS["anthropic"]["suggest_model"] == "claude-haiku-5-5")
+    check("its own cost-log kind", "suggest" in usage.KINDS)
+    check("on in api mode", nextprompt.enabled({"mode": "api"}))
+    check("off in offline mode", not nextprompt.enabled({"mode": "offline", "next_suggest": True}))
+    check("off when switched off", not nextprompt.enabled({"mode": "api", "next_suggest": False}))
+
+
+def test_watcher() -> None:
+    print("When an answer counts as finished")
+    w = nextprompt.AnswerWatcher()
+    s = nextprompt.STABLE_S
+    got = [w.feed("A", "answer", False, t) for t in (0.0, 1.0, s + 0.5)]
+    check("a stable tail fires once", got == [None, None, "answer"], str(got))
+    check("the same answer does not fire again", w.feed("A", "answer", False, s + 4.0) is None)
+
+    w = nextprompt.AnswerWatcher()
+    got = [w.feed("A", "a", False, 0.0), w.feed("A", "ab", False, 2.0), w.feed("A", "ab", False, 2.0 + s - 1.0),
+           w.feed("A", "ab", False, 2.0 + s + 0.1)]
+    check("a changed tail restarts the clock", got == [None, None, None, "ab"], str(got))
+
+    w = nextprompt.AnswerWatcher()
+    got = [w.feed("A", "x", True, t) for t in (0.0, 3.0, 6.0, 10.0)]
+    check("busy never fires", got == [None] * 4, str(got))
+    check("after busy ends, it fires once stable", w.feed("A", "x", False, 11.0) is None
+          and w.feed("A", "x", False, 11.0 + s + 0.1) == "x")
+
+    w = nextprompt.AnswerWatcher()
+    w.sent("fix the zip")
+    tail = "…the earlier answer\nfix the zip"
+    got = [w.feed("A", tail, False, t) for t in (0.0, s + 1.0, 2 * s + 2.0)]
+    check("a tail ending with the sent prompt does not fire", got == [None] * 3, str(got))
+
+    w = nextprompt.AnswerWatcher()
+    a = [w.feed("A", "same", False, t) for t in (0.0, s + 0.1)]
+    b = [w.feed("B", "same", False, t) for t in (10.0, 10.0 + s + 0.1)]
+    check("windows are separate", a[-1] == "same" and b[-1] == "same", f"{a} {b}")
+
+    w = nextprompt.AnswerWatcher()
+    w.pause()
+    got = [w.feed("A", "p", False, t) for t in (0.0, s + 0.1)]
+    check("paused: nothing fires", w.paused and got == [None, None], str(got))
+    w.resume()
+    # the answer seen while paused has been stable all along: it fires at the next poll
+    check("resumed: fires again", not w.paused and w.feed("A", "p", False, 20.0) == "p")
+
+
+def test_suggest() -> None:
+    global ANSWER
+    print("The suggestion call")
+    cfg = {**config.DEFAULTS, "suggest_model": "my-model"}
+    ANSWER = {"items": [{"text": "Make the zip file", "score": 150}, {"text": "  ", "score": 50},
+                        {"text": "Check the .ps1 files", "score": -3}, {"text": "Third", "score": 70},
+                        {"text": "Fourth", "score": 60}]}
+    tail = "x" * 7000 + "THE-END-OF-THE-ANSWER"
+    CALLS.clear()
+    items = nextprompt.suggest(tail, cfg, mode="General", context="About me",
+                               examples=["mehet", "folytasd"])
+    check("at most three items, empty text dropped", [i["text"] for i in items]
+          == ["Make the zip file", "Check the .ps1 files", "Third"], str(items))
+    check("scores clamped to 0–100", [i["score"] for i in items] == [100, 0, 70], str(items))
+    c = CALLS[-1] if CALLS else {}
+    check("one call, kind=suggest, the model from the settings",
+          len(CALLS) == 1 and c["kind"] == "suggest" and c["model"] == "my-model", str(c.get("kind")))
+    check("the END of a long tail is sent", "THE-END-OF-THE-ANSWER" in c.get("user", "")
+          and "x" * (nextprompt.TAIL_CHARS + 1) not in c.get("user", ""))
+    check("mode, context and the user's style examples are in the request",
+          all(s in c.get("user", "") for s in ("General", "About me", "folytasd")))
+    check("structured answer (schema)", c.get("schema") == nextprompt.SUGGEST_SCHEMA)
+    check("the system prompt: the user's next prompt, not the assistant's answer",
+          "NEXT" in c.get("system", "") and "not" in c.get("system", "").lower())
+    ANSWER = {"nonsense": 1}
+    check("an unusable answer gives no items", nextprompt.suggest("tail", cfg) == [])
+
+
+def test_run() -> None:
+    global ANSWER
+    print("Errors")
+    cfg = dict(config.DEFAULTS)
+    w = nextprompt.AnswerWatcher()
+    ANSWER = analyzer.AnalysisError("Invalid API key", fatal=True)
+    check("a fatal error: no items, suggestions paused", nextprompt.run("tail", cfg, w) == [] and w.paused)
+    w = nextprompt.AnswerWatcher()
+    ANSWER = analyzer.AnalysisError("The model's answer could not be read")
+    check("a non-fatal error: no items, not paused", nextprompt.run("tail", cfg, w) == [] and not w.paused)
+    ANSWER = {"items": [{"text": "ok", "score": 80}]}
+    check("success passes the items through", nextprompt.run("tail", cfg, w) == [{"text": "ok", "score": 80}])
+
+
+def test_style_examples() -> None:
+    print("Style examples from the journal")
+    for text, sugg in (("my own prompt", None), ("edited suggestion", {"text": "s", "edited": True}),
+                       ("unedited suggestion", {"text": "unedited suggestion", "edited": False})):
+        s = journal.new_session("altalanos")
+        if sugg:
+            s["suggestion"] = sugg
+        journal.finish(s, "send", text, None)
+    ex = nextprompt.style_examples()
+    check("the user's own and edited prompts are examples",
+          "my own prompt" in ex and "edited suggestion" in ex, str(ex))
+    check("an unedited accepted suggestion is not", "unedited suggestion" not in ex, str(ex))
+    long = journal.new_session("altalanos")
+    journal.finish(long, "send", "y" * 900, None)
+    check("examples are short", all(len(e) <= 200 for e in nextprompt.style_examples()))
+
+
+def main() -> int:
+    test_settings()
+    test_watcher()
+    test_suggest()
+    test_run()
+    test_style_examples()
+    print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
+    return 0 if not FAILS else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

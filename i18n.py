@@ -134,6 +134,9 @@ _S: dict[str, tuple[str, str]] = {
                    "Reject (Shift+Tab); not suggested again for this prompt"),
     "at_end": ("(a végére)", "(at the end)"),
     # -- orb --------------------------------------------------------------------------
+    "bubble_suggest": ("Prompt Buddy – javaslatok a következő promptodra. Kattints.",
+                       "Prompt Buddy – suggestions for your next prompt. Click."),
+    "sugg_hint": ("Tab: elfogad · Alt+1–3: választ", "Tab: accept · Alt+1–3: choose"),
     "bubble_pending": ("Prompt Buddy – milyen lett az előző válasz? Kattints.",
                        "Prompt Buddy – how was the last answer? Click."),
     # -- panel -----------------------------------------------------------------------
@@ -287,6 +290,7 @@ _S: dict[str, tuple[str, str]] = {
     "s_m_rewrite": ("Javítás 2. szinttől, átírás", "Fixes from level 2, rewrite"),
     "s_m_complete": ("Prediktív szöveg", "Predictive text"),
     "s_m_keywords": ("Skill-kulcsszavak", "Skill keywords"),
+    "s_m_suggest": ("Következő-prompt javaslatok", "Next-prompt suggestions"),
     "s_provider": ("Pontozás szolgáltatója", "Scoring provider"),
     "s_prov_haiku": ("A fenti pontozó modell (alapértelmezett)", "The scoring model above (default)"),
     "s_prov_jev": ("Jev (TypeSafe), hibánál a pontozó modell", "Jev (TypeSafe), the scoring model on error"),
@@ -325,6 +329,13 @@ _S: dict[str, tuple[str, str]] = {
     "s_vault_log_tip": ("A #privát (vagy #private) jelölésű prompt akkor sem kerül a vaultba.",
                         "Prompts tagged #private (or #privát) never go to the vault."),
     "s_complete": ("Prediktív szöveg (Tab)", "Predictive text (Tab)"),
+    "s_next_suggest": ("Következő-prompt javaslatok", "Next-prompt suggestions"),
+    "s_next_suggest_tip": ("A válasz végén 2–3 javaslat a következő promptodra (pötty a szellemen). "
+                           "Ehhez a beszélgetés vége (az utolsó válasz és az utolsó üzeneted) is a "
+                           "választott szolgáltatóhoz megy; válaszonként egy olcsó hívás.",
+                           "After each answer, 2–3 suggestions for your next prompt (a dot on the ghost). "
+                           "The end of the conversation (the last answer and your last message) is sent "
+                           "to the chosen provider for this; one cheap call per answer."),
     "s_complete_ai": ("Helyi szókincs + AI-mondatbefejezés", "Local vocabulary + AI sentence completion"),
     "s_complete_local": ("Csak helyi szókiegészítés (ingyenes, offline)", "Local word completion only (free, offline)"),
     "s_bubble": ("Javaslat-buborék", "Suggestion bubble"),

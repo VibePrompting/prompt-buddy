@@ -135,8 +135,8 @@ def main() -> int:
           and c["rewrite_model"] == "claude-sonnet-5-5" and c["keywords_model"] == "claude-haiku-5-5", str(c))
     config.CFG_PATH.write_text(old, encoding="utf-8")
     check("OpenAI preset: rewrite on gpt-6.2-sol", config.PRESETS["openai"]["rewrite_model"] == "gpt-6.2-sol")
-    check("five task model keys", set(config.MODEL_KEYS) == {"analyze_model", "questions_model", "rewrite_model",
-                                                              "complete_model", "keywords_model"})
+    check("six task model keys", set(config.MODEL_KEYS) == {"analyze_model", "questions_model", "rewrite_model",
+                                                             "complete_model", "keywords_model", "suggest_model"})
     config.set_api_key(KEY, "openai")
     check("OpenAI key in its own keyring account", KEYS.get(("PromptBuddy", "openai")) == KEY
           and config.get_api_key("openai") == KEY and config.get_api_key() is None)

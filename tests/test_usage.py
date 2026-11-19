@@ -158,11 +158,15 @@ def test_call_sites() -> None:
         fake.text = '{"mikor": "m", "when": "w", "kulcsszavak": ["a", "b"]}'
         from tools_catalog import CODE, Tool
         analyzer.tool_keywords(Tool("x:y", "skill", "y", "desc", CODE), cfg)
+        fake.text = '{"items": [{"text": "Make the zip", "score": 80}]}'
+        import nextprompt
+        nextprompt.suggest("…the answer", {**cfg, "suggest_model": "claude-haiku-5-5"})
     finally:
         analyzer._client = orig
     rows = usage.read_all()
     kinds = [r["kind"] for r in rows]
-    check("score, questions, autofix, rewrite, complete, answer, keywords", kinds == list(usage.KINDS), str(kinds))
+    check("score, questions, autofix, rewrite, complete, answer, keywords, suggest", kinds == list(usage.KINDS),
+          str(kinds))
     check("the answer sentence without quotation marks", sentence == "Keep the public API unchanged.", sentence)
     check("offline the answer is a sentence without AI too",
           analyzer.answer_sentence("What must stay the same?", "Public API.", {"mode": "offline"})
@@ -170,7 +174,7 @@ def test_call_sites() -> None:
     check("model per call (fix level 2: Sonnet)",
           [r["model"] for r in rows] == ["claude-haiku-4-5", "claude-haiku-4-5", "claude-sonnet-5-5",
                                          "claude-sonnet-5-5", "claude-haiku-4-5", "claude-haiku-4-5",
-                                         "claude-haiku-5-5"],
+                                         "claude-haiku-5-5", "claude-haiku-5-5"],
           str([r["model"] for r in rows]))
     check("the tokens from the answer's usage", all((r["in"], r["out"]) == (400, 20) for r in rows))
     check("the request did not change (no new parameter to the API)",

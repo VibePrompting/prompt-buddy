@@ -39,17 +39,20 @@ DEFAULTS = {
     "openai_base_url": "https://api.openai.com/v1",   # another OpenAI-compatible endpoint: OpenRouter, Ollama …
     "keywords_model": "claude-haiku-5-5",  # automatic skill keywords (was analyzer.KEYWORDS_MODEL)
     "provider_models": {},               # provider -> its saved task models (switching keeps both sets)
+    "next_suggest": True,                # next-prompt suggestions after each answer (api mode only)
+    "suggest_model": "claude-haiku-5-5",  # the model of the next-prompt suggestions
 }
 
 # the task models; the provider of a call follows from the model id (providers.for_model)
-MODEL_KEYS = ("analyze_model", "questions_model", "rewrite_model", "complete_model", "keywords_model")
+MODEL_KEYS = ("analyze_model", "questions_model", "rewrite_model", "complete_model", "keywords_model",
+              "suggest_model")
 # recommended models per provider (OpenAI: official docs, 2026-11-18): a cheap model for the
 # frequent small calls, a strong one for fixes from level 2 and the rewrite
 PRESETS = {
     "anthropic": {k: DEFAULTS[k] for k in MODEL_KEYS},
     "openai": {"analyze_model": "gpt-6-luna", "questions_model": "gpt-6-luna",
                "rewrite_model": "gpt-6.2-sol", "complete_model": "gpt-6-luna",
-               "keywords_model": "gpt-6-luna"},
+               "keywords_model": "gpt-6-luna", "suggest_model": "gpt-6-luna"},
 }
 _KEY_ENV = {"anthropic": "ANTHROPIC_API_KEY", "openai": "OPENAI_API_KEY"}
 
