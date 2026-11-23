@@ -200,6 +200,24 @@ def test_controller(app, pb) -> None:
         feed("other chat", 400.0, k="chatgpt.com:2")
         check("another window clears them too", not ctrl.panel.suggestions_shown())
 
+        slow = []
+
+        def slow_run(tail, cfg, watcher, mode="", context="", examples=None):
+            time.sleep(0.4)
+            slow.append(tail)
+            return list(ITEMS)
+
+        nextprompt.run = slow_run
+        ctrl._clear_suggestions()
+        feed("chat A: the answer", 500.0, k="Claude desktop:1")
+        feed("chat A: the answer", 500.0 + nextprompt.STABLE_S + 0.1, k="Claude desktop:1")
+        feed("chat B: another chat in the same window", 501.0 + nextprompt.STABLE_S, k="Claude desktop:1")
+        wait(app, 1500, until=lambda: bool(slow))
+        wait(app, 200)
+        check("a late result from the old chat is not shown in the new one",
+              bool(slow) and not ctrl.panel.suggestions_shown())
+        nextprompt.run = fake_run
+
         ctrl.panel.sent.emit("fix the zip")
         check("a sent prompt is passed to the watcher", ctrl.answers._sent == "fix the zip")
 

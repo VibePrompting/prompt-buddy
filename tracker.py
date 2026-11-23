@@ -81,9 +81,9 @@ CHATGPT_BOX_CLASS = "ComposerLayoutBody-"
 # conversation containers (UIA probes 2026-11-19): Claude's chat panel, Claude Code's chat, ChatGPT's
 # scrolling thread (desktop and web); the "still answering" signs seen next to the input
 CLAUDE_CONV_CLASS = "epitaxy-chat-panel"
-CLAUDE_BUSY = ("Stop response", "Stop")                       # assumed (not probed yet)
+CLAUDE_BUSY = ("Stop response",)                             # assumed (not probed yet)
 CHATGPT_CONV_CLASS = "scrollContainer-"
-CHATGPT_BUSY = ("Leállítás", "Stop", "Stop streaming")       # "Leállítás" seen; English assumed
+CHATGPT_BUSY = ("Leállítás", "Stop streaming")               # "Leállítás" seen; English assumed
 BROWSERS = frozenset({"chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"})
 
 # The order matters: the first match wins (a tab titled with both names stays claude.ai).
@@ -265,6 +265,17 @@ def _uia_query():
     return req, named, uia.CreateTrueCondition()
 
 
+def _name_condition(names: tuple[str, ...]):
+    """UIA condition: the element's name is one of `names` (None if there are none)."""
+    import uiautomation.uiautomation as _u
+    uia = _u._AutomationClient.instance().IUIAutomation
+    cond = None
+    for n in names:
+        c = uia.CreatePropertyCondition(auto.PropertyId.NameProperty, n)
+        cond = c if cond is None else uia.CreateOrCondition(cond, c)
+    return cond
+
+
 def _elements(arr) -> list:
     return [arr.GetElement(i) for i in range(arr.Length)] if arr is not None else []
 
@@ -281,6 +292,8 @@ def read_conversation(inp, target: Target, max_depth: int = 6) -> tuple[str, boo
         if scope is None:
             return None
         ir = inp.BoundingRectangle
+        box = ClaudeTracker._composer_box_ctrl(inp, target)
+        br = box.BoundingRectangle if box is not None else ir
         req, named, true = _uia_query()
         texts: list[tuple[int, int, str]] = []
         seen: set[tuple[int, int, str]] = set()     # a text nested in a text has the same name and place
@@ -297,13 +310,14 @@ def read_conversation(inp, target: Target, max_depth: int = 6) -> tuple[str, boo
             name = (e.CachedName or "").strip()
             if not name:
                 return True
-            if name in target.busy_names:
-                busy = True
             if e.CachedControlType == auto.ControlType.TextControl:
                 r = e.CachedBoundingRectangle
                 key = (r.top, r.left, name)
-                if (0 < r.top < ir.top and ir.left - SIDEBAR_MARGIN <= r.left < ir.right
-                        and key not in seen):
+                # by place in the conversation, not on the screen: scrolled-away messages, a monitor
+                # above the main one and messages wider than the input count (side panels are skipped
+                # whole in visit()); only the input box's own texts are left out
+                in_box = br.left <= r.left < br.right and br.top <= r.top < br.bottom
+                if r.bottom > r.top and not in_box and key not in seen:
                     seen.add(key)
                     texts.append(key)
                     chars += len(name) + 1
@@ -335,6 +349,11 @@ def read_conversation(inp, target: Target, max_depth: int = 6) -> tuple[str, boo
             return True
 
         root = scope.Element
+        # the "still answering" sign: its own query, so it is found wherever it sits in the tree
+        busy_cond = _name_condition(target.busy_names)
+        if busy_cond is not None:
+            hits = query(root, _TREE_DESCENDANTS, busy_cond) or []
+            busy = any((h.CachedName or "").strip() in target.busy_names for h in hits)
         kids = query(root, _TREE_CHILDREN, true)
         if kids:
             visit(root, kids, max_depth)
@@ -342,7 +361,7 @@ def read_conversation(inp, target: Target, max_depth: int = 6) -> tuple[str, boo
         return None
     if not texts:
         return None
-    texts.sort(key=lambda v: (v[0], v[1]))
+    texts.reverse()        # collected bottom-up; the tree's order is the conversation's order
     tail = "\n".join(t for _y, _x, t in texts)
     return tail[-nextprompt.TAIL_CHARS:], busy
 

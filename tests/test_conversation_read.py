@@ -117,11 +117,11 @@ def test_read() -> None:
     print("Reading")
     t = target("ChatGPT desktop")
     _w, _c, _s, msgs, _b, inp = tree()
-    El("TextControl", "Second paragraph", (720, 400, 1400, 420), "", msgs)
     El("TextControl", "You said: fix the zip", (900, 150, 1400, 170), "", msgs)
+    El("TextControl", "Second paragraph", (720, 400, 1400, 420), "", msgs)
     El("TextControl", "Third, last line", (720, 900, 1400, 920), "", msgs)
     res = tracker.read_conversation(inp, t)
-    check("texts above the input, top to bottom",
+    check("the conversation's texts in order",
           res is not None and res[0] == "You said: fix the zip\nSecond paragraph\nThird, last line",
           repr(res))
     check("the sidebar is skipped", res is not None and "sidebar" not in res[0])
@@ -167,6 +167,61 @@ def test_claude_layout() -> None:
           res is not None and res[0].count("the last answer") == 1, repr(res))
 
 
+def test_scrolled() -> None:
+    print("Scrolled up, or a monitor above the main one")
+    _w, _c, _s, msgs, box, inp = tree()
+    El("TextControl", "older message (on screen)", (720, 300, 1400, 320), "", msgs)
+    El("TextControl", "the LAST answer (scrolled below the window)", (720, 1600, 1400, 1620), "", msgs)
+    res = tracker.read_conversation(inp, target("ChatGPT desktop"))
+    check("scrolled up: the real end of the conversation is read",
+          res is not None and res[0].endswith("the LAST answer (scrolled below the window)"), repr(res))
+    check("the input box's own texts are still skipped", res is not None and "below the input" not in res[0])
+    win = El("WindowControl", "App", (0, -1200, 2000, 0))
+    conv = El("GroupControl", "Conversation", (300, -1200, 2000, 0), "scrollContainer-x", win)
+    m = El("GroupControl", "", (700, -1100, 1500, -250), "", conv)
+    El("TextControl", "answer on the upper monitor", (720, -600, 1400, -580), "", m)
+    b = El("GroupControl", "", (700, -200, 1500, -50), "ComposerLayoutBody-a", conv)
+    i = El("EditControl", "Ask", (720, -190, 1480, -140), "ProseMirror", b)
+    res = tracker.read_conversation(i, target("ChatGPT desktop"))
+    check("a monitor above the main one (negative y) works",
+          res is not None and "answer on the upper monitor" in res[0], repr(res))
+
+
+def test_claude_code_layout() -> None:
+    print("Claude Code's layout (2026-11-23 probe)")
+    win = El("WindowControl", "VS Code", (0, 0, 1920, 2040))
+    conv = El("GroupControl", "", (404, 0, 1920, 2040), "chatContainer_x", win)
+    # the messages are wider than the input and have virtual places far below the screen
+    m1 = El("GroupControl", "Claude", (404, 9000, 1920, 9300), "", conv)
+    El("TextControl", "the earlier step", (416, 9010, 1800, 9030), "", m1)
+    m2 = El("GroupControl", "Claude", (404, 9600, 1920, 10190), "", conv)
+    El("TextControl", "the LAST answer", (416, 9610, 1800, 9630), "", m2)
+    El("TextControl", "ctx 37%", (857, 1867, 919, 1891), "", conv)           # status line above the box
+    box = El("GroupControl", "", (663, 1899, 1684, 2016), "inputContainer_x", conv)
+    inp = El("EditControl", "Message input", (664, 1900, 1683, 1960), "messageInput_x", box)
+    res = tracker.read_conversation(inp, target("Claude Code (VS Code)"))
+    check("messages wider than the input are read", res is not None and "the LAST answer" in res[0], repr(res))
+    check("in the conversation's order (not by screen place)", res is not None
+          and res[0].index("the earlier step") < res[0].index("the LAST answer"), repr(res))
+
+
+def test_busy_long() -> None:
+    print("The busy sign in a long chat")
+    win = El("WindowControl", "App", (0, 0, 2000, 1200))
+    conv = El("GroupControl", "Conversation", (300, 0, 2000, 1200), "scrollContainer-x", win)
+    box = El("GroupControl", "", (700, 1000, 1500, 1150), "ComposerLayoutBody-a", conv)   # first in the tree
+    inp = El("EditControl", "Ask", (720, 1010, 1480, 1060), "ProseMirror", box)
+    El("ButtonControl", "Leállítás", (1440, 1080, 1480, 1110), "", box)
+    msgs = El("GroupControl", "", (700, 100, 1500, 950), "", conv)
+    El("TextControl", "x" * (nextprompt.TAIL_CHARS + 500), (720, 500, 1400, 520), "", msgs)
+    res = tracker.read_conversation(inp, target("ChatGPT desktop"))
+    check("found even when the text fills up first", res is not None and res[1] is True, repr(res and res[1]))
+    _w, _c, _s, msgs, _b, inp = tree()
+    El("TextControl", "Stop", (720, 500, 1400, 520), "", msgs)
+    res = tracker.read_conversation(inp, target("ChatGPT desktop"))
+    check("the word Stop in the conversation is not a busy sign", res is not None and res[1] is False)
+
+
 def test_busy() -> None:
     print("Still answering")
     _w, _c, _s, msgs, box, inp = tree("chatContainer_x")
@@ -206,6 +261,9 @@ def main() -> int:
     test_read()
     test_long_chat()
     test_claude_layout()
+    test_scrolled()
+    test_claude_code_layout()
+    test_busy_long()
     test_busy()
     test_errors()
     test_targets()

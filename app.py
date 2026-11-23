@@ -2888,6 +2888,7 @@ class Controller:
         self._now = time.monotonic
         self._conv_key = ""
         self._sugg_tail = ""                    # the answer the shown suggestions were made for
+        self._last_tail = ""                    # the end of the conversation read last
         self._sugg_workers: set[Worker] = set()
         tracker.conversation.connect(self._on_conversation)
         self.panel.sent.connect(self.answers.sent)
@@ -2914,6 +2915,7 @@ class Controller:
             self._clear_suggestions()           # another window or chat
         elif self._sugg_tail and not nextprompt.same_answer(self._sugg_tail, tail):
             self._clear_suggestions()           # a new answer is being written
+        self._last_tail = tail
         fired = self.answers.feed(key, tail, busy, self._now())
         if fired is None or not nextprompt.enabled(self.cfg):
             return
@@ -2930,7 +2932,8 @@ class Controller:
 
     def _suggested(self, w: Worker, key: str, tail: str, items) -> None:
         self._sugg_workers.discard(w)
-        if not items or key != self._conv_key:
+        # a late result: the user has moved on to another chat or a new answer meanwhile
+        if not items or key != self._conv_key or not nextprompt.same_answer(self._last_tail, tail):
             return
         self._sugg_tail = tail
         self.panel.set_suggestions(items)

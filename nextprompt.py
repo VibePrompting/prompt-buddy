@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections import OrderedDict
 
 import analyzer
 import config
@@ -22,6 +23,8 @@ import journal
 TAIL_CHARS = 5000        # this much of the end of the conversation is sent (its END: the last answer)
 STABLE_S = 2.5           # an answer counts as finished after this long without a change
 MAX_ITEMS = 3
+FIRED_KEEP = 50          # this many handled answers are remembered (across chats and windows)
+SENT_SLACK = 300         # the sent prompt counts as "the last thing" if it ends within this many characters
 SUGGEST_MAX_TOKENS = 700
 EXAMPLE_CHARS = 200
 
@@ -64,6 +67,12 @@ def same_answer(a: str, b: str) -> bool:
     return _norm(a) == _norm(b)
 
 
+def _flat(text: str) -> str:
+    """Numbers out, all whitespace one space: blank lines and line breaks differ between the
+    prompt as typed and as the chat shows it."""
+    return " ".join(_norm(text).split())
+
+
 def _hash(text: str) -> str:
     return hashlib.sha1(_norm(text).encode("utf-8", "replace")).hexdigest()
 
@@ -74,7 +83,9 @@ class AnswerWatcher:
 
     def __init__(self) -> None:
         self._seen: dict[str, tuple[str, float]] = {}   # key -> (tail, time it was first seen like this)
-        self._fired: dict[str, str] = {}                # key -> hash of the last tail returned
+        # hashes of the answers already handled, shared by every window: going back to an earlier
+        # chat or restarting the app does not pay for the same answer again
+        self._fired: OrderedDict[str, None] = OrderedDict()
         self._sent = ""
         self.paused = False
 
@@ -85,12 +96,17 @@ class AnswerWatcher:
             return None
         if self.paused or not tail.strip() or now - prev[1] < STABLE_S:
             return None
-        if self._sent and tail.rstrip().endswith(self._sent):
-            return None                      # the user's own message is the last thing: no answer yet
+        if self._sent:
+            sent, flat = _flat(self._sent), _flat(tail)
+            if sent and sent in flat[-(len(sent) + SENT_SLACK):]:
+                return None                  # the user's own message is the last thing: no answer yet
         h = _hash(tail)
-        if self._fired.get(key) == h:
+        if h in self._fired:
+            self._fired.move_to_end(h)
             return None
-        self._fired[key] = h
+        self._fired[h] = None
+        while len(self._fired) > FIRED_KEEP:
+            self._fired.popitem(last=False)
         return tail
 
     def sent(self, text: str) -> None:
@@ -99,7 +115,6 @@ class AnswerWatcher:
 
     def reset(self, key: str) -> None:
         self._seen.pop(key, None)
-        self._fired.pop(key, None)
 
     def pause(self) -> None:
         """After a fatal error (no key, bad key, rate limit, network): until the settings are saved."""

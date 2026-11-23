@@ -92,7 +92,22 @@ def test_watcher() -> None:
     w = nextprompt.AnswerWatcher()
     a = [w.feed("A", "same", False, t) for t in (0.0, s + 0.1)]
     b = [w.feed("B", "same", False, t) for t in (10.0, 10.0 + s + 0.1)]
-    check("windows are separate", a[-1] == "same" and b[-1] == "same", f"{a} {b}")
+    check("the same answer in another window (app restarted) does not fire again",
+          a[-1] == "same" and b[-1] is None, f"{a} {b}")
+
+    w = nextprompt.AnswerWatcher()
+    fired = []
+    for n, t in enumerate(("chat A", "chat B", "chat A", "chat B", "chat A")):
+        at = 100.0 * n
+        fired += [w.feed("W", t, False, at), w.feed("W", t, False, at + s + 0.1)]
+    check("switching back and forth between chats: each answer fires once",
+          [f for f in fired if f] == ["chat A", "chat B"], str([f for f in fired if f]))
+
+    w = nextprompt.AnswerWatcher()
+    w.sent("first line\n\nsecond line  ")
+    tail = "...the earlier answer\nfirst line\nsecond line\nEdited 15:06"
+    got = [w.feed("A", tail, False, t) for t in (0.0, s + 1.0)]
+    check("just sent (blank lines, a timestamp under it): does not fire", got == [None, None], str(got))
 
     w = nextprompt.AnswerWatcher()
     tail = "Pár tipp:\nA 10. pont\n54 minutes ago\nctx 30%"
