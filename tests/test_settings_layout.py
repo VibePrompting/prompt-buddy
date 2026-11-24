@@ -116,6 +116,53 @@ def test_cancel(qapp) -> None:
     check("reopens on the last page shown", again.current_page() == "vault", again.current_page())
 
 
+def test_save_errors(qapp) -> None:
+    print("A save error shows its page")
+    KEYS.clear()
+    dlg = new_dialog(new_cfg())
+    dlg.llm.setCurrentIndex(dlg.llm.findData("openai"))
+    dlg.show_page("general")
+    dlg._save()
+    check("OpenAI without a key: the AI page", dlg.current_page() == "ai" and dlg.result() == 0,
+          dlg.current_page())
+
+    dlg = new_dialog(new_cfg())
+    dlg.provider.setCurrentIndex(dlg.provider.findData("jev"))
+    dlg.show_page("general")
+    dlg._save()
+    check("Jev without a key: the AI page with Advanced open",
+          dlg.current_page() == "ai" and dlg.advanced_btn.isChecked() and not dlg.advanced.isHidden(),
+          f"{dlg.current_page()} {dlg.advanced_btn.isChecked()}")
+
+    real_ensure = app.vault.ensure
+
+    def bad_vault(_path):
+        raise OSError("x")
+    app.vault.ensure = bad_vault
+    try:
+        dlg = new_dialog(new_cfg())
+        dlg.show_page("general")
+        dlg._save()
+        check("a vault that cannot be created: the Vault page", dlg.current_page() == "vault"
+              and dlg.result() == 0, dlg.current_page())
+    finally:
+        app.vault.ensure = real_ensure
+
+    real_set = app.config.set_api_key
+
+    def bad_store(*_a, **_k):
+        raise RuntimeError("store")
+    app.config.set_api_key = bad_store
+    try:
+        dlg = new_dialog(new_cfg())
+        dlg.key.setText("sk-ant-typed-000")
+        dlg.show_page("writing")
+        dlg._save()
+        check("a key that cannot be stored: the AI page", dlg.current_page() == "ai", dlg.current_page())
+    finally:
+        app.config.set_api_key = real_set
+
+
 CHILD = """
 import os, sys, tempfile
 from pathlib import Path
@@ -151,6 +198,7 @@ def main() -> int:
     test_layout(qapp)
     test_advanced_and_size(qapp)
     test_cancel(qapp)
+    test_save_errors(qapp)
     test_clean_exit()
     print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1

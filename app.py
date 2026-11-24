@@ -582,6 +582,16 @@ class SettingsDialog(QDialog):
         """The page's inner widget (inside its scroll area)."""
         return self.pages.widget(self.PAGES.index(page_id)).widget()
 
+    def _reveal(self, w: QWidget) -> None:
+        """A save error: show the page that holds `w` (opening Advanced if it is there)."""
+        pid = self._page_of(w)
+        if not pid:
+            return
+        if self.advanced.isAncestorOf(w):
+            self.advanced_btn.setChecked(True)
+        self.show_page(pid)
+        self.pages.currentWidget().ensureWidgetVisible(w)
+
     def _page_of(self, w: QWidget) -> str:
         """The id of the page that holds `w` (a widget in Advanced belongs to the AI page)."""
         for pid in self.PAGES:
@@ -748,10 +758,12 @@ class SettingsDialog(QDialog):
             except Exception as exc:
                 self.jev_key.setText("")
                 self.jev_key.setPlaceholderText(t("s_key_save_failed", err=exc))
+                self._reveal(self.jev_key)
                 return
         elif self.cfg["score_provider"] != "haiku" and not config.get_typesafe_key():
             self.jev_status.setStyleSheet(f"color: {RED};")
             self.jev_status.setText(t("s_jev_needs_key"))
+            self._reveal(self.jev_status)
             return
         prov = self._llm_prov
         typed_key = self.key.text().strip()
@@ -761,6 +773,7 @@ class SettingsDialog(QDialog):
                 and self._needs_key() and not config.get_api_key(prov, self._base_url())):
             self.llm_status.setStyleSheet(f"color: {RED};")
             self.llm_status.setText(t("s_llm_needs_key"))
+            self._reveal(self.llm_status)
             return
         shown = self._shown_models()
         self.cfg["llm_provider"] = prov
@@ -791,6 +804,7 @@ class SettingsDialog(QDialog):
             except Exception as exc:
                 self.key.setText("")
                 self.key.setPlaceholderText(t("s_key_save_failed", err=exc))
+                self._reveal(self.key)
                 return
         if turned_on:              # once when turned on, not only at the next startup; after saving,
             start_tool_keywords(self.cfg)   # so the run reads the new provider, URL and key
@@ -799,6 +813,7 @@ class SettingsDialog(QDialog):
         except OSError as exc:
             self.vault.setStyleSheet("border: 1px solid #ff7b7b;")
             self.vault.setToolTip(t("s_vault_missing", err=exc))
+            self._reveal(self.vault)
             return
         self.accept()
 
