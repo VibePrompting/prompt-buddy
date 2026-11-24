@@ -138,6 +138,15 @@ _S: dict[str, tuple[str, str]] = {
                        "Prompt Buddy – suggestions for your next prompt. Click."),
     "sugg_hint": ("Tab: elfogad · Alt+1–3: választ", "Tab: accept · Alt+1–3: choose"),
     "notes_n": ("{n} jegyzet", "{n} notes"),
+    "s_read_folders": ("Mappák, amelyeket a Prompt Buddy olvashat",
+                       "Folders Prompt Buddy may read"),
+    "s_read_folders_tip": (
+        "A kipipált mappák jegyzeteiből a Prompt Buddy rövid kivágatot küld a prompttal (döntések, "
+        "feltételezések, nyitott kérdések; legfeljebb kb. 1500 karakter), hogy jobban értse a "
+        "célodat. Alapból egy sincs kipipálva; a többi mappához nem nyúl.",
+        "From the notes of the ticked folders Prompt Buddy sends a short excerpt with the prompt "
+        "(decisions, assumptions, open questions; about 1500 characters at most) to understand your "
+        "goal better. None is ticked by default; the other folders are never read."),
     "bubble_pending": ("Prompt Buddy – milyen lett az előző válasz? Kattints.",
                        "Prompt Buddy – how was the last answer? Click."),
     # -- panel -----------------------------------------------------------------------

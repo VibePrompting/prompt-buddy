@@ -225,6 +225,44 @@ def test_polish(qapp) -> None:
         theme.set_dark(False)
 
 
+def test_read_folders(qapp) -> None:
+    print("Folders Prompt Buddy may read")
+    vault_dir = TMP / "vault"
+    for name in ("10 NBO", "40 Gazdasági", "70 Privát"):
+        (vault_dir / name).mkdir(parents=True, exist_ok=True)
+    cfg = new_cfg()
+    dlg = new_dialog(cfg)
+    lst = dlg.read_folders
+    names = [lst.item(i).text() for i in range(lst.count())]
+    check("on the Vault page", dlg._page_of(lst) == "vault")
+    check("the vault's top-level folders are listed", all(n in names for n in ("10 NBO", "40 Gazdasági", "70 Privát")),
+          str(names))
+    check("none is ticked by default", all(lst.item(i).checkState() == Qt.Unchecked for i in range(lst.count())))
+    for i in range(lst.count()):
+        if lst.item(i).text() in ("40 Gazdasági", "10 NBO"):
+            lst.item(i).setCheckState(Qt.Checked)
+    dlg._save()
+    check("the ticked folders are saved, sorted", cfg.get("vault_read_folders") == ["10 NBO", "40 Gazdasági"],
+          str(cfg.get("vault_read_folders")))
+    again = new_dialog(cfg)
+    ticked = [again.read_folders.item(i).text() for i in range(again.read_folders.count())
+              if again.read_folders.item(i).checkState() == Qt.Checked]
+    check("reopened: the same folders are ticked", ticked == ["10 NBO", "40 Gazdasági"], str(ticked))
+    cfg["vault_read_folders"] = ["10 NBO", "99 Gone"]
+    gone = new_dialog(cfg)
+    listed = [gone.read_folders.item(i).text() for i in range(gone.read_folders.count())]
+    gone._save()
+    check("a folder that no longer exists is not listed and is dropped on save",
+          "99 Gone" not in listed and cfg["vault_read_folders"] == ["10 NBO"], str(cfg["vault_read_folders"]))
+    other = TMP / "other_vault"
+    (other / "Másik").mkdir(parents=True, exist_ok=True)
+    dlg = new_dialog(new_cfg())
+    dlg.vault.setText(str(other))
+    dlg.vault.editingFinished.emit()
+    listed = [dlg.read_folders.item(i).text() for i in range(dlg.read_folders.count())]
+    check("another vault path lists that vault's folders", listed == ["Másik"], str(listed))
+
+
 def test_save_errors(qapp) -> None:
     print("A save error shows its page")
     KEYS.clear()
@@ -329,6 +367,7 @@ def main() -> int:
     test_fits_minimum(qapp)
     test_enter_does_not_save(qapp)
     test_polish(qapp)
+    test_read_folders(qapp)
     test_save_errors(qapp)
     test_dark(qapp)
     test_clean_exit()

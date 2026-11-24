@@ -28,5 +28,6 @@
   "keywords_model": "claude-haiku-5-5",
   "provider_models": {},
   "next_suggest": true,
+  "vault_read_folders": [],
   "suggest_model": "claude-haiku-5-5"
 }

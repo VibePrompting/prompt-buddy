@@ -572,6 +572,16 @@ class SettingsDialog(QDialog):
     def _page_vault(self, form: QFormLayout, _col) -> None:
         form.addRow(t("s_vault"), self.vault)
         form.addRow(t("s_vault_log"), self.vault_log)
+        # the user's own folders Prompt Buddy may read for context (none by default)
+        self.read_folders = QListWidget(objectName="readFolders")
+        self.read_folders.setToolTip(t("s_read_folders_tip"))
+        self.read_folders.setFixedHeight(self.read_folders.fontMetrics().height() * 6 + 14)
+        self._fill_read_folders()
+        self.vault.editingFinished.connect(self._fill_read_folders)
+        head = QLabel(t("s_read_folders"))
+        head.setToolTip(t("s_read_folders_tip"))
+        form.addRow(head)
+        form.addRow(self.read_folders)
         open_log = QPushButton(t("s_open_log"))
         open_log.clicked.connect(self._open_log)
         form.addRow(open_log)
@@ -579,6 +589,20 @@ class SettingsDialog(QDialog):
     def _page_usage(self, form: QFormLayout, _col) -> None:
         form.addRow(t("s_log"), self._stats_label())
         form.addRow(t("s_usage"), self._usage_label())
+
+    def _fill_read_folders(self) -> None:
+        """The top-level folders of the vault shown in the path field; the saved ones ticked (a
+        saved folder that no longer exists is not listed, so the next save drops it)."""
+        ticked = set(self.cfg.get("vault_read_folders") or ())
+        if self.read_folders.count():                 # keep what the user ticked in this dialog
+            ticked = {self.read_folders.item(i).text() for i in range(self.read_folders.count())
+                      if self.read_folders.item(i).checkState() == Qt.Checked}
+        self.read_folders.clear()
+        for name in vault_reader.readable_folders(self.vault.text().strip()):
+            item = QListWidgetItem(name)
+            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+            item.setCheckState(Qt.Checked if name in ticked else Qt.Unchecked)
+            self.read_folders.addItem(item)
 
     def _toggle_advanced(self, on: bool) -> None:
         self.advanced.setVisible(on)
@@ -815,6 +839,9 @@ class SettingsDialog(QDialog):
         self.cfg["fix_spelling"] = self.spelling.currentData()
         self.cfg["recommend_tools"] = self.recommend.currentData()
         self.cfg["next_suggest"] = self.next_suggest.currentData()
+        self.cfg["vault_read_folders"] = sorted(
+            self.read_folders.item(i).text() for i in range(self.read_folders.count())
+            if self.read_folders.item(i).checkState() == Qt.Checked)
         turned_on = self.auto_keywords.currentData() and not self.cfg.get("recommend_auto_keywords")
         self.cfg["recommend_auto_keywords"] = self.auto_keywords.currentData()
         config.save(self.cfg)

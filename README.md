@@ -127,6 +127,18 @@ project) are passed to the model, so questions and suggestions fit you and
 your project. In the Claude desktop app and on claude.ai Prompt Buddy detects the active project
 and uses its card.
 
+### Your own notes as context
+Prompt Buddy can also read your **own notes** to understand what a prompt is about: the decisions,
+assumptions and open questions you already wrote down. You choose the folders in ⚙ Settings →
+*Vault and log* → *Folders Prompt Buddy may read*; **none is ticked by default**, and the other
+folders are never read. When a prompt has taken shape (questions, blue suggestions, rewrite,
+next-prompt suggestions), a local search with no AI call and no cost finds the 2–3 notes that fit it
+by title, aliases, tags and headings (Hungarian word endings are tolerated, the active project
+counts). Only a short excerpt goes with the prompt: their decision / assumption / open-question
+sections, about 1 500 characters at most. The chosen notes stay while you edit the prompt. A
+**📎 N notes** mark in the panel shows which notes were used (titles in its tooltip). Prompt Buddy's
+own folders (saved prompts, log, weekly summary) and OneDrive "online-only" files are never read.
+
 ### Saved prompts
 The **Saved** tab lists all your earlier prompts. Prompt Buddy recommends the most relevant ones
 (up to 10), so you can reuse a prompt that worked well.
@@ -287,6 +299,7 @@ every page; if something is missing, Save opens the page that needs it.
 | Suggestion bubble | `suggest_bubble` | on | off: highlight only, the suggestion appears as a tooltip |
 | Predictive text | `complete_mode` | `ai` | `off`, `local` (free, offline) or `ai` (local + AI) |
 | Next-prompt suggestions | `next_suggest` | on | after each answer, 1–3 short suggestions for your next prompt (`api` mode); sends the end of the conversation |
+| Folders Prompt Buddy may read | `vault_read_folders` | none | top-level vault folders whose notes may be used as context (`api` mode); a short excerpt of 2–3 fitting notes goes with the prompt |
 | Skill suggestions | `recommend_tools` | on | |
 | Auto keywords for new skills | `recommend_auto_keywords` | off | Haiku 5.5, about $0.001 per item |
 | Prompt log to the vault | `vault_log` | on | |
@@ -331,7 +344,9 @@ may use English or Hungarian field names; both are understood.
   text) is sent to the chosen provider (Anthropic, OpenAI or the compatible endpoint you set); with
   Jev enabled, also to the TypeSafe API. With **next-prompt suggestions** on (the default), the end
   of the conversation is sent too: the last answer and your last message, at most about 5 000
-  characters, once per answer. In offline mode, nothing.
+  characters, once per answer. If you tick folders under **Folders Prompt Buddy may read**, a short
+  excerpt (about 1 500 characters at most) of 2–3 fitting notes from those folders goes with the
+  prompt; nothing from the other folders. In offline mode, nothing.
 - **API keys:** stored in Windows Credential Manager, never in a file or in the vault.
 - **Local data** (`%APPDATA%\PromptBuddy\`): `config.json`, the log (`naplo\`) and the cost log
   (`usage\`). These do not go to the vault and are not synced.
@@ -384,6 +399,7 @@ window and can cost money. They are not part of the automatic test suite.
 | `analyzer.py` | the AI work: scoring, questions, suggestions, rewrite |
 | `providers.py` | the AI providers: Anthropic, OpenAI and OpenAI-compatible endpoints |
 | `nextprompt.py` | next-prompt suggestions: when an answer is finished, the suggestion call |
+| `vault_reader.py` | your own notes as context: index of the allowed folders, local search, excerpts |
 | `jev_client.py` | client for the TypeSafe Jev scorer |
 | `completer.py` | predictive text (local vocabulary + AI) |
 | `recommender.py`, `tools_catalog.py`, `tools_default.py` | skill / agent / command suggestions |

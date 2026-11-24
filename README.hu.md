@@ -129,6 +129,19 @@ projektenként egy kártya) a program a modellnek is átadja. Így a kérdések 
 projektedről szólnak. A Claude asztali appban és a claude.ai-on az aktív projektet a program
 felismeri, és a hozzá tartozó kártyát használja.
 
+### A saját jegyzeteid mint kontextus
+A Prompt Buddy a **saját jegyzeteidet** is elolvashatja, hogy jobban értse, miről szól egy prompt:
+a már leírt döntéseidet, feltételezéseidet és nyitott kérdéseidet. A mappákat a ⚙ Beállítások →
+*Vault és napló* → *Mappák, amelyeket a Prompt Buddy olvashat* résznél választod ki; **alapból egy
+sincs kipipálva**, a többi mappához nem nyúl. Amikor a prompt már kiforrott (kérdések, kék
+javaslatok, átírás, következő-prompt javaslatok), egy helyi kereső (AI-hívás és költség nélkül) a
+cím, a más nevek, a címkék és a fejezetcímek alapján megtalálja a 2–3 illő jegyzetet (a magyar
+ragozást is kezeli, az aktív projekt előnyt kap). A prompttal csak rövid kivágat megy ki: a
+döntések / feltételezések / nyitott kérdések fejezetei, legfeljebb kb. 1 500 karakter. A
+kiválasztott jegyzetek a prompt szerkesztése közben megmaradnak. A panelen a **📎 N jegyzet**
+jelzés mutatja, melyik jegyzeteket használta (a címek a buborékban). A Prompt Buddy saját mappáit
+(mentett promptok, napló, heti összefoglaló) és a OneDrive „csak online” fájljait sosem olvassa.
+
 ### Mentett promptok
 A **Mentett** fülön minden korábbi prompt megtalálható. A program relevancia szerint ajánl
 közülük (legfeljebb 10-et), hogy egy jól bevált promptot újra tudj használni.
@@ -289,6 +302,7 @@ menti minden lap változását; ha valami hiányzik, a Mentés megnyitja azt a l
 | Javaslat-buborék | `suggest_bubble` | be | ki: csak kiemelés, a javaslat súgóként |
 | Prediktív szöveg | `complete_mode` | `ai` | `off`, `local` (ingyenes, offline) vagy `ai` (helyi + AI) |
 | Következő-prompt javaslatok | `next_suggest` | be | minden válasz után 1–3 rövid javaslat a következő promptodra (`api` mód); a beszélgetés végét is elküldi |
+| Mappák, amelyeket a Prompt Buddy olvashat | `vault_read_folders` | egyik sem | a vault felső szintű mappái, amelyek jegyzetei kontextusként használhatók (`api` mód); 2–3 illő jegyzet rövid kivágata megy a prompttal |
 | Skill-ajánló | `recommend_tools` | be | |
 | Automatikus kulcsszavak új skillekhez | `recommend_auto_keywords` | ki | Haiku 5.5, kb. 0,001 $ elemenként |
 | Prompt-napló a vaultba | `vault_log` | be | |
@@ -333,7 +347,9 @@ angol mezőnevek is használhatók. A magyar elrendezés:
   választott szolgáltatóhoz (Anthropic, OpenAI vagy a megadott kompatibilis végpont). A Jev
   bekapcsolásakor a TypeSafe API-ra is. Bekapcsolt **következő-prompt javaslatoknál** (ez az
   alapértelmezés) a beszélgetés vége is: az utolsó válasz és az utolsó üzeneted, legfeljebb kb.
-  5 000 karakter, válaszonként egyszer. Offline módban semmi.
+  5 000 karakter, válaszonként egyszer. Ha a **Mappák, amelyeket a Prompt Buddy olvashat** résznél
+  kipipálsz mappákat, azokból 2–3 illő jegyzet rövid kivágata (legfeljebb kb. 1 500 karakter) is
+  megy a prompttal; a többi mappából semmi. Offline módban semmi.
 - **API-kulcsok:** a Windows Hitelesítőadat-kezelőben, soha nem fájlban vagy a vaultban.
 - **Helyi adatok** (`%APPDATA%\PromptBuddy\`): `config.json`, a napló (`naplo\`), a költségnapló
   (`usage\`). Ezek nem kerülnek a vaultba, és nem szinkronizálódnak.
@@ -384,6 +400,7 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | `analyzer.py` | az AI-munka: pontozás, kérdések, javaslatok, átírás |
 | `providers.py` | az AI-szolgáltatók: Anthropic, OpenAI és OpenAI-kompatibilis végpontok |
 | `nextprompt.py` | következő-prompt javaslatok: mikor ért véget egy válasz, a javaslathívás |
+| `vault_reader.py` | a saját jegyzeteid mint kontextus: az engedélyezett mappák tárgymutatója, helyi keresés, kivágatok |
 | `jev_client.py` | a TypeSafe Jev pontozó kliense |
 | `completer.py` | prediktív szöveg (helyi szókincs + AI) |
 | `recommender.py`, `tools_catalog.py`, `tools_default.py` | a skill-/agent-/parancsajánló |
