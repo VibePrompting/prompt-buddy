@@ -39,9 +39,9 @@ import nextprompt  # noqa: E402
 journal.LOG_DIR = TMP / "log"
 FAILS: list[str] = []
 CALLS: list[str] = []          # kinds of the model calls that were started
-ITEMS = [{"text": "Make the zip file from the Speedtest Tools folder", "score": 82},
-         {"text": "Check whether Outlook blocks the .ps1 attachments", "score": 74},
-         {"text": "Write a short e-mail to go with the attachment", "score": 69}]
+ITEMS = [{"text": "Make the zip file from the Speedtest Tools folder"},
+         {"text": "Check whether Outlook blocks the .ps1 attachments"},
+         {"text": "Write a short e-mail to go with the attachment"}]
 
 
 def check(name: str, ok: bool, detail: str = "") -> None:
@@ -92,6 +92,8 @@ def test_panel(app, pb) -> None:
     panel.set_suggestions(ITEMS)
     check("shown in an empty editor", panel.suggestions_shown())
     check("the hint line is there", i18n.t("sugg_hint") in panel.sugg_box.findChild(pb.QLabel, "sugg_hint").text())
+    row = panel.sugg_rows[0].text()
+    check("a row shows the suggestion without a score", ITEMS[0]["text"] in row and "<i>" not in row, row)
 
     panel.edit.setPlainText("my own draft")
     check("not shown over a draft", not panel.suggestions_shown())
@@ -132,7 +134,8 @@ def test_accept(app, pb) -> None:
     CALLS.clear()
     key(panel.edit, Qt.Key_Tab)
     check("Tab accepts the first", panel.edit.toPlainText() == ITEMS[0]["text"], panel.edit.toPlainText())
-    check("its score is shown", panel._scores == {"score": 82, "scores": {}}, str(panel._scores))
+    check("no score after accepting (it comes when the user types)", panel._scores is None,
+          str(panel._scores))
     check("the list is gone after accepting", not panel.suggestions_shown())
     check("no timer is running", not (panel.timer.isActive() or panel.deep_timer.isActive()
                                       or panel.ctimer.isActive()))

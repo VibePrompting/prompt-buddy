@@ -132,24 +132,33 @@ def test_suggest() -> None:
     global ANSWER
     print("The suggestion call")
     cfg = {**config.DEFAULTS, "suggest_model": "my-model"}
-    ANSWER = {"items": [{"text": "Make the zip file", "score": 150}, {"text": "  ", "score": 50},
-                        {"text": "Check the .ps1 files", "score": -3}, {"text": "Third", "score": 70},
-                        {"text": "Fourth", "score": 60}]}
+    ANSWER = {"items": [{"text": "Make the zip file"}, {"text": "  "}, {"text": "make  the ZIP file"},
+                        {"text": "x" * 300}, {"text": "Check the .ps1 files"}, {"text": "Third"},
+                        {"text": "Fourth"}]}
     tail = "x" * 7000 + "THE-END-OF-THE-ANSWER"
     CALLS.clear()
     items = nextprompt.suggest(tail, cfg, mode="General", context="About me",
                                examples=["mehet", "folytasd"])
-    check("at most three items, empty text dropped", [i["text"] for i in items]
+    check("at most three; empty, duplicate and overlong items dropped", [i["text"] for i in items]
           == ["Make the zip file", "Check the .ps1 files", "Third"], str(items))
-    check("scores clamped to 0–100", [i["score"] for i in items] == [100, 0, 70], str(items))
+    check("items carry only the text (no score)", all(set(i) == {"text"} for i in items), str(items))
     c = CALLS[-1] if CALLS else {}
     check("one call, kind=suggest, the model from the settings",
           len(CALLS) == 1 and c["kind"] == "suggest" and c["model"] == "my-model", str(c.get("kind")))
     check("the END of a long tail is sent", "THE-END-OF-THE-ANSWER" in c.get("user", "")
           and "x" * (nextprompt.TAIL_CHARS + 1) not in c.get("user", ""))
-    check("mode, context and the user's style examples are in the request",
-          all(s in c.get("user", "") for s in ("General", "About me", "folytasd")))
+    check("context and the user's style examples are in the request",
+          all(s in c.get("user", "") for s in ("About me", "folytasd")))
+    check("the mode is not in the request (its criteria made long prompts)",
+          "General" not in c.get("user", ""))
     check("structured answer (schema)", c.get("schema") == nextprompt.SUGGEST_SCHEMA)
+    props = nextprompt.SUGGEST_SCHEMA["properties"]["items"]["items"]["properties"]
+    check("the schema's items have only a text", set(props) == {"text"}, str(set(props)))
+    sysp = c.get("system", "")
+    check("the system prompt: 1-3 short, one-sentence messages, no score",
+          all(s in sysp for s in ("1-3", "one sentence")) and "score" not in sysp.lower())
+    ANSWER = {"items": [{"text": "újraindítottam, most már megjelennek a javaslatok!"}]}
+    check("one item is fine", len(nextprompt.suggest("tail", cfg)) == 1)
     # live: three Hungarian suggestions used 686 and 700+ tokens; a cut-off answer shows nothing
     check("room for three long suggestions (no cut-off JSON)", c.get("max_tokens", 0) >= 1500,
           str(c.get("max_tokens")))
@@ -170,7 +179,8 @@ def test_run() -> None:
     ANSWER = analyzer.AnalysisError("The model's answer could not be read")
     check("a non-fatal error: no items, not paused", nextprompt.run("tail", cfg, w) == [] and not w.paused)
     ANSWER = {"items": [{"text": "ok", "score": 80}]}
-    check("success passes the items through", nextprompt.run("tail", cfg, w) == [{"text": "ok", "score": 80}])
+    check("success passes the items through (an old-format score is ignored)",
+          nextprompt.run("tail", cfg, w) == [{"text": "ok"}])
 
 
 def test_style_examples() -> None:

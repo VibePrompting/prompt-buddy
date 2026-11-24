@@ -79,8 +79,8 @@ a saját szókincsedből (helyben, ingyen, offline is) és választhatóan egy A
 
 ### Következő-prompt javaslatok
 Amikor a Claude vagy a ChatGPT befejezi a válaszát, a Prompt Buddy kiolvassa a beszélgetés végét, és
-**2–3 javaslatot készít a következő promptodra**, már pontozva. Felhasználja, amit rólad tud: a
-korábbi promptjaidat, a kontextuskártyáidat, a projektet és a módot. A **kék pötty a szellemen**
+**1–3 rövid javaslatot készít a következő promptodra**: azt az üzenetet, amit a legvalószínűbben
+írnál, a saját szavaiddal. Felhasználja, amit rólad tud: a korábbi promptjaidat, a kontextuskártyáidat és a projektet. A **kék pötty a szellemen**
 jelzi, hogy elkészültek; nyisd meg a panelt, és az üres beviteli mező fölött látod őket. A **Tab** az
 elsőt fogadja el, az **Alt+1…3** a választottat. Elfogadás után semmi sem indul magától (prediktív
 szöveg, pontozás, kérdések, javítások), amíg magad bele nem írsz. A javaslat sosem írja felül a
@@ -284,7 +284,7 @@ A ⚙ ablakban (vagy a `config.json` fájlban):
 | Helyesírási javaslatok | `fix_spelling` | be | |
 | Javaslat-buborék | `suggest_bubble` | be | ki: csak kiemelés, a javaslat súgóként |
 | Prediktív szöveg | `complete_mode` | `ai` | `off`, `local` (ingyenes, offline) vagy `ai` (helyi + AI) |
-| Következő-prompt javaslatok | `next_suggest` | be | minden válasz után 2–3 javaslat a következő promptodra (`api` mód); a beszélgetés végét is elküldi |
+| Következő-prompt javaslatok | `next_suggest` | be | minden válasz után 1–3 rövid javaslat a következő promptodra (`api` mód); a beszélgetés végét is elküldi |
 | Skill-ajánló | `recommend_tools` | be | |
 | Automatikus kulcsszavak új skillekhez | `recommend_auto_keywords` | ki | Haiku 5.5, kb. 0,001 $ elemenként |
 | Prompt-napló a vaultba | `vault_log` | be | |

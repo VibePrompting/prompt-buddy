@@ -77,8 +77,8 @@ sources: your own vocabulary (local, free, works offline) and, optionally, AI se
 
 ### Next-prompt suggestions
 When Claude or ChatGPT finishes an answer, Prompt Buddy reads the end of the conversation and prepares
-**2–3 suggestions for your next prompt**, already scored. They use what Prompt Buddy knows about you:
-your earlier prompts, your context cards, the project and the mode. A **blue dot on the ghost** shows
+**1–3 short suggestions for your next prompt**: the message you would most likely type, in your own
+words. They use what Prompt Buddy knows about you: your earlier prompts, your context cards and the project. A **blue dot on the ghost** shows
 that they are ready; open the panel and they are listed above the empty input box. **Tab** takes the
 first one, **Alt+1…3** the one you choose. After you accept one, nothing runs on its own (no
 predictive text, scoring, questions or fixes) until you type something yourself. Suggestions never
@@ -282,7 +282,7 @@ In the ⚙ window (or in `config.json`):
 | Spelling suggestions | `fix_spelling` | on | |
 | Suggestion bubble | `suggest_bubble` | on | off: highlight only, the suggestion appears as a tooltip |
 | Predictive text | `complete_mode` | `ai` | `off`, `local` (free, offline) or `ai` (local + AI) |
-| Next-prompt suggestions | `next_suggest` | on | after each answer, 2–3 suggestions for your next prompt (`api` mode); sends the end of the conversation |
+| Next-prompt suggestions | `next_suggest` | on | after each answer, 1–3 short suggestions for your next prompt (`api` mode); sends the end of the conversation |
 | Skill suggestions | `recommend_tools` | on | |
 | Auto keywords for new skills | `recommend_auto_keywords` | off | Haiku 5.5, about $0.001 per item |
 | Prompt log to the vault | `vault_log` | on | |

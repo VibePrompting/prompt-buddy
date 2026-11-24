@@ -1869,7 +1869,7 @@ class InputPanel(QWidget):
             for i, row in enumerate(self.sugg_rows):
                 if i < len(self._suggestions):
                     it = self._suggestions[i]
-                    row.setText(f"<b>{i + 1}</b> · {html.escape(it['text'])} · <i>{it['score']}</i>")
+                    row.setText(f"<b>{i + 1}</b> · {html.escape(it['text'])}")
                     row.show()
                 else:
                     row.hide()
@@ -1897,8 +1897,8 @@ class InputPanel(QWidget):
         self._set_ghost("", item["text"])
         self._session = journal.new_session(self.cfg["mode"])
         self._session["suggestion"] = {"text": item["text"], "edited": False}
-        self._scores = {"score": item["score"], "scores": {}}
-        self._render_scores(self._scores)
+        self._scores = None                    # no score yet: it comes when the user types by hand
+        self._render_scores(None)
         self._update_lang(item["text"])
         self._render_suggestions()
         self.cheer.emit()
