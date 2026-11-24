@@ -593,7 +593,7 @@ class SettingsDialog(QDialog):
     def _fill_read_folders(self) -> None:
         """The top-level folders of the vault shown in the path field; the saved ones ticked (a
         saved folder that no longer exists is not listed, so the next save drops it)."""
-        ticked = set(self.cfg.get("vault_read_folders") or ())
+        ticked = set(vault_reader.folders_of(self.cfg))
         if self.read_folders.count():                 # keep what the user ticked in this dialog
             ticked = {self.read_folders.item(i).text() for i in range(self.read_folders.count())
                       if self.read_folders.item(i).checkState() == Qt.Checked}
@@ -2031,7 +2031,7 @@ class InputPanel(QWidget):
             self._show_notes([])
             return ""
         try:
-            index = vault_reader.index_for(self.cfg["vault_path"], self.cfg["vault_read_folders"])
+            index = vault_reader.index_for(self.cfg["vault_path"], vault_reader.folders_of(self.cfg))
             notes = self._picker.pick(index, text, self._project)
             key = tuple((str(n.path), n.mtime) for n in notes)
             if key != self._vb_key:

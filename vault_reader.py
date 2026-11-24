@@ -127,12 +127,33 @@ def _parse(path: Path, folder: str, mtime: float) -> Note:
                 heads, mtime)
 
 
+def folders_of(cfg: dict) -> list[str]:
+    """The allowed folder names from the settings; anything but a list of texts counts as none
+    (a hand-edited config.json must not break the calls or widen what is read)."""
+    value = cfg.get("vault_read_folders")
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [f for f in value if isinstance(f, str) and f]
+
+
+def _top_folder(base: Path, name: str) -> bool:
+    """`name` is one top-level folder of the vault: no drive ("C:"), no separator, no "..", and
+    its real path (links resolved) sits directly in the vault."""
+    if not name or name in (".", "..") or ":" in name or Path(name).name != name:
+        return False
+    try:
+        real = os.path.realpath(base / name)
+        return os.path.normcase(os.path.dirname(real)) == os.path.normcase(os.path.realpath(base))
+    except (OSError, ValueError):
+        return False
+
+
 class Index:
     """The notes of the allowed folders; each call re-checks modification times (cheap)."""
 
     def __init__(self, vault_path: str, folders: list[str]) -> None:
         self.base = Path(vault_path)
-        self.folders = [f for f in folders if f and "/" not in f and "\\" not in f and f not in (".", "..")]
+        self.folders = [f for f in folders if isinstance(f, str) and _top_folder(self.base, f)]
         own_dirs, own_files = _own_paths(self.base)
         self._own_dirs = {os.path.normcase(str(p)) for p in own_dirs}
         self._own_files = {os.path.normcase(str(p)) for p in own_files}
@@ -148,6 +169,8 @@ class Index:
             if e.name.startswith("."):
                 continue
             try:
+                if e.is_symlink() or e.is_junction():
+                    continue                         # a link could lead out of the allowed folder
                 if e.is_dir():
                     if os.path.normcase(e.path) not in self._own_dirs:
                         self._scan(folder, e.path, seen)
@@ -290,7 +313,7 @@ _indexes: dict[tuple[str, tuple[str, ...]], Index] = {}
 
 def index_for(vault_path: str, folders) -> Index:
     """One index per vault and folder list, shared by the panel and the suggestions."""
-    key = (str(vault_path), tuple(sorted(folders or ())))
+    key = (str(vault_path), tuple(sorted(folders_of({"vault_read_folders": folders}))))
     if key not in _indexes:
         _indexes.clear()                 # settings changed: the old index is not needed any more
         _indexes[key] = Index(key[0], list(key[1]))
@@ -299,7 +322,7 @@ def index_for(vault_path: str, folders) -> Index:
 
 def enabled(cfg: dict) -> bool:
     """Reading needs the AI (api mode) and at least one allowed folder."""
-    return cfg.get("mode") == "api" and bool(cfg.get("vault_read_folders"))
+    return cfg.get("mode") == "api" and bool(folders_of(cfg))
 
 
 class Picker:
@@ -319,8 +342,8 @@ class Picker:
         cur = [latest[n.path] for n in self.current if n.path in latest]
         ranked = rank(notes, text, project)
         if not ranked:
-            self.current = cur
-            return cur
+            self.current = []                # the prompt is about something else now
+            return []
         scores = {n.path: s for s, n in ranked}
         best_score, best = ranked[0]
         cur_best = max((scores.get(n.path, 0.0) for n in cur), default=0.0)
@@ -334,6 +357,6 @@ def block_for(cfg: dict, text: str, project: str = "") -> tuple[str, list[Note]]
     """One-shot (no stickiness): the block and its notes for `text`; ('', []) when off."""
     if not enabled(cfg):
         return "", []
-    notes = [n for _, n in rank(index_for(cfg["vault_path"], cfg["vault_read_folders"]).notes(),
+    notes = [n for _, n in rank(index_for(cfg["vault_path"], folders_of(cfg)).notes(),
                                 text, project)[:MAX_NOTES]]
     return context_block(notes, text), notes

@@ -166,6 +166,52 @@ def test_faults() -> None:
         vr._cloud_only = real
 
 
+def test_review_fixes() -> None:
+    """Final review: nothing outside the allowed folders, whatever the folder value or the links."""
+    print("Review fixes")
+    drive = V.drive or "C:"
+    for bad in (drive, drive.lower(), str(V), "..", "10 NBO/..", str(V / "70 Privát"), "70 Privát\\..\\70 Privát"):
+        got = titles(vr.Index(str(V), [bad]).notes())
+        check(f"the folder value {bad!r} reads nothing", got == [], str(got[:3]))
+
+    import _winapi
+    link = V / "10 NBO" / "link"
+    loop = V / "10 NBO" / "loop"
+    own = V / "10 NBO" / "pbown"
+    try:
+        _winapi.CreateJunction(str(V / "70 Privát"), str(link))
+        _winapi.CreateJunction(str(V / "10 NBO"), str(loop))
+        _winapi.CreateJunction(str(V / "50 Prompt Buddy" / "Kontextus"), str(own))
+        got = titles(vr.Index(str(V), ["10 NBO"]).notes(force=True))
+        check("a junction to a folder that is not allowed is not followed", "Titok" not in got, str(got))
+        check("a junction to Prompt Buddy's own folder is not followed", "Rólam" not in got, str(got))
+        check("a looping junction does not repeat notes", len(got) == len(set(got)), str(len(got)))
+    finally:
+        for j in (link, loop, own):
+            if j.exists() or j.is_junction():
+                os.rmdir(j)
+
+    inv = next(n for n in vr.Index(str(V), ALLOWED).notes() if n.title == "Számla iktatás")
+    picker = vr.Picker()
+    idx = vr.Index(str(V), ALLOWED)
+    picker.pick(idx, "a számlák iktatását automatizálnám")
+    check("the picker chose the invoice note", inv.path in {n.path for n in picker.current})
+    got = picker.pick(idx, "írj egy python osztályt az időjárás lekérdezéséhez")
+    check("an unrelated prompt drops the old notes", got == [] and picker.current == [], str(titles(got)))
+
+    for value in (5, "10 NBO", None, [5, None], {"a": 1}):
+        cfg = {"mode": "api", "vault_path": str(V), "vault_read_folders": value}
+        try:
+            block, notes = vr.block_for(cfg, "számlák iktatása")
+            ok = True
+        except Exception as exc:          # noqa: BLE001
+            ok, block, notes = False, "", []
+            print("   ", type(exc).__name__, exc)
+        check(f"a wrong folder value {value!r} does not crash and reads nothing", ok and block == "" and notes == [])
+    check("a single folder name as text is not split into letters",
+          vr.folders_of({"vault_read_folders": "10 NBO"}) == [])
+
+
 def test_speed() -> None:
     print("Speed")
     for i in range(1000):
@@ -188,6 +234,7 @@ def main() -> int:
     test_rank()
     test_excerpt()
     test_faults()
+    test_review_fixes()
     test_speed()
     print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
