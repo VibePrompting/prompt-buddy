@@ -480,7 +480,8 @@ class SettingsDialog(QDialog):
         self.cancel_btn.clicked.connect(self.reject)
         buttons.addWidget(self.cancel_btn)
         save = QPushButton(t("save"), self)
-        save.setDefault(True)
+        save.setAutoDefault(False)              # Enter in a field does not save (it did not before)
+        self.cancel_btn.setAutoDefault(False)
         save.clicked.connect(self._save)
         buttons.addWidget(save)
         build = {"general": self._page_general, "ai": self._page_ai, "writing": self._page_writing,
@@ -505,6 +506,17 @@ class SettingsDialog(QDialog):
             build[pid](form, col)
             col.addStretch(1)
             area.setWidget(inner)
+        # narrow window: a row that does not fit puts its field under the label, and the drop-downs
+        # may get narrower than their longest item, so nothing is cut off at the right edge
+        for form in self.forms.values():
+            form.setRowWrapPolicy(QFormLayout.WrapLongRows)
+            for row in range(form.rowCount()):
+                item = form.itemAt(row, QFormLayout.LabelRole)
+                if item is not None and isinstance(item.widget(), QLabel):
+                    item.widget().setWordWrap(True)
+        for box in self.findChildren(QComboBox):
+            box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(12)
         self.nav.currentRowChanged.connect(self._on_nav)
         start = SettingsDialog._last_page if SettingsDialog._last_page in self.PAGES else "general"
         self.show_page(start)

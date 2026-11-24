@@ -116,6 +116,75 @@ def test_cancel(qapp) -> None:
     check("reopens on the last page shown", again.current_page() == "vault", again.current_page())
 
 
+def test_fits_minimum(qapp) -> None:
+    """Review fix: at the minimum size every page's content fits its width (no bar, nothing cut off).
+    Measured with the real Windows fonts in a child process (the offscreen fonts are about twice as
+    wide); the dialog is laid out but never shown."""
+    import json
+    import subprocess
+    print("Fits at the minimum size")
+    root = str(Path(__file__).resolve().parent.parent)
+    res = subprocess.run([sys.executable, "-c", FIT_CHILD, root], capture_output=True, text=True,
+                         encoding="utf-8", timeout=120)
+    try:
+        over = json.loads(res.stdout.strip().splitlines()[-1])
+    except (IndexError, ValueError):
+        check("the fit measurement ran", False, res.stderr[-300:])
+        return
+    for lang in ("hu", "en"):
+        check(f"every page fits at the minimum width ({lang})", not over[lang], str(over[lang]))
+
+
+FIT_CHILD = """
+import json, os, sys, tempfile
+from pathlib import Path
+os.environ.pop("QT_QPA_PLATFORM", None)          # the real platform: real font widths
+sys.path.insert(0, sys.argv[1])
+import config
+tmp = Path(tempfile.mkdtemp(prefix="pb_settings_fit_"))
+config.CFG_DIR = tmp / "cfg"
+config.CFG_PATH = config.CFG_DIR / "config.json"
+from PySide6.QtWidgets import QApplication
+import app, i18n
+qa = QApplication([])
+out = {}
+for lang in ("hu", "en"):
+    i18n.set_language(lang)
+    dlg = app.SettingsDialog({**config.DEFAULTS, "vault_path": str(tmp / "v")})
+    dlg.advanced_btn.setChecked(True)
+    dlg.resize(dlg.minimumSize())
+    over = {}
+    for i, pid in enumerate(dlg.PAGES):
+        dlg.show_page(pid)
+        dlg.layout().activate()
+        area = dlg.pages.widget(i)
+        room = dlg.pages.width() - area.verticalScrollBar().sizeHint().width()
+        need = area.widget().minimumSizeHint().width()
+        if need > room:
+            over[pid] = [need, room]
+    out[lang] = over
+    del dlg
+print(json.dumps(out))
+"""
+
+
+def test_enter_does_not_save(qapp) -> None:
+    """Review fix: Enter in a text field does not save and close the dialog (it did not before)."""
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent
+    print("Enter in a field")
+    cfg = new_cfg()
+    dlg = new_dialog(cfg)
+    dlg.show()
+    dlg.show_page("vault")
+    dlg.vault.setFocus()
+    qapp.processEvents()
+    QApplication.sendEvent(dlg.vault, QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier))
+    qapp.processEvents()
+    check("Enter in the vault field keeps the dialog open", dlg.isVisible() and dlg.result() == 0)
+    dlg.close()
+
+
 def test_save_errors(qapp) -> None:
     print("A save error shows its page")
     KEYS.clear()
@@ -217,6 +286,8 @@ def main() -> int:
     test_layout(qapp)
     test_advanced_and_size(qapp)
     test_cancel(qapp)
+    test_fits_minimum(qapp)
+    test_enter_does_not_save(qapp)
     test_save_errors(qapp)
     test_dark(qapp)
     test_clean_exit()
