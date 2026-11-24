@@ -1859,8 +1859,9 @@ class InputPanel(QWidget):
         self._render_suggestions()
 
     def suggestions_shown(self) -> bool:
-        """Never over a draft, and not in a guided theme (there Alt+1…9 answer the questions)."""
-        return bool(self._suggestions) and not self._guided and not self.edit.toPlainText().strip()
+        """Never over a draft. In every theme: in the guided card the empty editor has no step, so
+        Tab and Alt+1…9 are free there (its questions need text)."""
+        return bool(self._suggestions) and not self.edit.toPlainText().strip()
 
     def _render_suggestions(self) -> None:
         show = self.suggestions_shown()

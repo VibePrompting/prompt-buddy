@@ -42,7 +42,8 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 def fake_ask_full(model, system, user, max_tokens, schema=None, effort=None, timeout=None,
                   kind="other", cached_prefix=""):
-    CALLS.append({"model": model, "system": system, "user": user, "schema": schema, "kind": kind})
+    CALLS.append({"model": model, "system": system, "user": user, "schema": schema, "kind": kind,
+                  "max_tokens": max_tokens})
     if isinstance(ANSWER, Exception):
         raise ANSWER
     return json.dumps(ANSWER), "end_turn"
@@ -149,6 +150,9 @@ def test_suggest() -> None:
     check("mode, context and the user's style examples are in the request",
           all(s in c.get("user", "") for s in ("General", "About me", "folytasd")))
     check("structured answer (schema)", c.get("schema") == nextprompt.SUGGEST_SCHEMA)
+    # live: three Hungarian suggestions used 686 and 700+ tokens; a cut-off answer shows nothing
+    check("room for three long suggestions (no cut-off JSON)", c.get("max_tokens", 0) >= 1500,
+          str(c.get("max_tokens")))
     check("the system prompt: the user's next prompt, not the assistant's answer",
           "NEXT" in c.get("system", "") and "not" in c.get("system", "").lower())
     ANSWER = {"nonsense": 1}

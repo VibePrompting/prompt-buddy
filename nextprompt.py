@@ -25,7 +25,7 @@ STABLE_S = 2.5           # an answer counts as finished after this long without 
 MAX_ITEMS = 3
 FIRED_KEEP = 50          # this many handled answers are remembered (across chats and windows)
 SENT_SLACK = 300         # the sent prompt counts as "the last thing" if it ends within this many characters
-SUGGEST_MAX_TOKENS = 700
+SUGGEST_MAX_TOKENS = 1500
 EXAMPLE_CHARS = 200
 
 SUGGEST_SYSTEM = (

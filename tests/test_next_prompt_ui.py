@@ -99,9 +99,26 @@ def test_panel(app, pb) -> None:
     panel.edit.clear()
     check("shown again when the editor is empty", panel.suggestions_shown())
 
-    guided = new_panel(pb, panel_theme="clean_card")
+    # the guided themes are the default ones: the empty editor has no step there, Tab and Alt are free
+    for th in ("clean_card", "talking_ghost"):
+        guided = new_panel(pb, panel_theme=th)
+        guided.set_suggestions(ITEMS)
+        wait(app, 50)
+        check(f"shown in a guided theme ({th})", guided._guided and guided.suggestions_shown()
+              and guided.sugg_box.isVisible())
+        guided.edit.setFocus()
+        CALLS.clear()
+        key(guided.edit, Qt.Key_Tab)
+        check(f"Tab accepts the first in a guided theme ({th})",
+              guided.edit.toPlainText() == ITEMS[0]["text"], guided.edit.toPlainText())
+        wait(app, 800)
+        check(f"no call after accepting in a guided theme ({th})", CALLS == [], str(CALLS))
+    guided = new_panel(pb, panel_theme="talking_ghost")
     guided.set_suggestions(ITEMS)
-    check("not shown in a guided theme", guided._guided and not guided.suggestions_shown())
+    guided.edit.setFocus()
+    key(guided.edit, Qt.Key_2, Qt.AltModifier)
+    check("Alt+2 accepts the second in a guided theme", guided.edit.toPlainText() == ITEMS[1]["text"],
+          guided.edit.toPlainText())
 
     panel.set_target("chatgpt.com")
     check("another surface: the old suggestions go", not panel.suggestions_shown())
