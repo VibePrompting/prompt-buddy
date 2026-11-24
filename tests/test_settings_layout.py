@@ -185,6 +185,46 @@ def test_enter_does_not_save(qapp) -> None:
     dlg.close()
 
 
+def test_polish(qapp) -> None:
+    """The deferred minors of the redesign review."""
+    import theme
+
+    print("Polish")
+    dlg = new_dialog()
+    # Tab order: from the sidebar into the page's fields first, the buttons after them
+    w, chain = dlg.nav.nextInFocusChain(), []
+    while w is not dlg.nav and len(chain) < 200:
+        if w.focusPolicy() & Qt.TabFocus:
+            chain.append(w)
+        w = w.nextInFocusChain()
+    first = chain[0] if chain else None
+    check("Tab from the sidebar goes to a page field, not to the buttons",
+          first is not None and first not in (dlg.cancel_btn,) and not isinstance(first, QScrollArea)
+          and dlg._page_of(first) != "", type(first).__name__)
+    check("Cancel and Save come after the fields",
+          chain.index(dlg.cancel_btn) > chain.index(dlg.ui_lang), str([type(c).__name__ for c in chain[:6]]))
+    from PySide6.QtWidgets import QFormLayout
+    wrapped = [f.itemAt(r, QFormLayout.LabelRole).widget().text()
+               for f in dlg.forms.values() for r in range(f.rowCount())
+               if f.itemAt(r, QFormLayout.LabelRole) is not None
+               and isinstance(f.itemAt(r, QFormLayout.LabelRole).widget(), QLabel)
+               and f.itemAt(r, QFormLayout.LabelRole).widget().wordWrap()]
+    check("row labels stay on one line (a narrow window moves the field under them instead)",
+          not wrapped, str(wrapped[:3]))
+    areas = [dlg.pages.widget(i) for i in range(dlg.pages.count())]
+    check("the page scroll areas are not Tab stops", all(a.focusPolicy() == Qt.NoFocus for a in areas))
+    # light mode: the dialog keeps the system look, the sidebar gets its own spacing
+    check("light mode: the dialog has no sheet, the sidebar is padded",
+          dlg.styleSheet() == "" and "padding" in dlg.nav.styleSheet(), dlg.nav.styleSheet()[:60])
+    theme.set_dark(True)
+    try:
+        dark = new_dialog()
+        check("dark mode styles the scroll bars", "QScrollBar" in dark.styleSheet())
+        check("dark mode: the sidebar follows the dialog sheet", dark.nav.styleSheet() == "")
+    finally:
+        theme.set_dark(False)
+
+
 def test_save_errors(qapp) -> None:
     print("A save error shows its page")
     KEYS.clear()
@@ -288,6 +328,7 @@ def main() -> int:
     test_cancel(qapp)
     test_fits_minimum(qapp)
     test_enter_does_not_save(qapp)
+    test_polish(qapp)
     test_save_errors(qapp)
     test_dark(qapp)
     test_clean_exit()

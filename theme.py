@@ -451,6 +451,22 @@ QListWidget#settingsNav::item:selected {{ background: {th['selection']};
 QScrollArea, QScrollArea > QWidget > QWidget#settingsPage {{ background: {th['popup_bg']}; border: none; }}
 QToolButton {{ background: transparent; color: {th['popup_text']}; border: none; padding: 4px 0; }}
 QToolButton:hover {{ color: {th['input_focus']}; }}
+QScrollBar:vertical {{ background: {th['popup_bg']}; width: 10px; margin: 0; border: none; }}
+QScrollBar::handle:vertical {{ background: {th['popup_border']}; border-radius: 5px; min-height: 24px; }}
+QScrollBar::handle:vertical:hover {{ background: {th['input_focus']}; }}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
+"""
+
+
+def settings_nav_sheet(th: dict) -> str:
+    """The settings sidebar in light mode: the dialog keeps the system look, the list gets the same
+    spacing as in dark mode."""
+    return f"""
+QListWidget#settingsNav {{ border: 1px solid {th['popup_border']}; border-radius: 8px; padding: 4px;
+    outline: none; }}
+QListWidget#settingsNav::item {{ padding: 7px 10px; border-radius: 6px; }}
+QListWidget#settingsNav::item:selected {{ background: {th['selection']}; color: {th['selection_text']}; }}
 """
 
 

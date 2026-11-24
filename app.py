@@ -476,15 +476,7 @@ class SettingsDialog(QDialog):
         buttons = QHBoxLayout()
         right.addLayout(buttons)
         buttons.addStretch(1)
-        self.cancel_btn = QPushButton(t("cancel"), self)
-        self.cancel_btn.clicked.connect(self.reject)
-        buttons.addWidget(self.cancel_btn)
-        save = QPushButton(t("save"), self)
-        save.setAutoDefault(False)              # Enter in a field does not save (it did not before)
-        self.cancel_btn.setAutoDefault(False)
-        save.clicked.connect(self._save)
-        buttons.addWidget(save)
-        build = {"general": self._page_general, "ai": self._page_ai, "writing": self._page_writing,
+        build ={"general": self._page_general, "ai": self._page_ai, "writing": self._page_writing,
                  "vault": self._page_vault, "usage": self._page_usage}
         for pid in self.PAGES:
             self.nav.addItem(t("s_cat_" + pid))
@@ -492,6 +484,7 @@ class SettingsDialog(QDialog):
             area.setWidgetResizable(True)
             area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             area.setFrameShape(QFrame.NoFrame)
+            area.setFocusPolicy(Qt.NoFocus)         # Tab goes to the fields, not to the page itself
             self.pages.addWidget(area)
             inner = QWidget(area, objectName="settingsPage")
             col = QVBoxLayout(inner)
@@ -510,13 +503,19 @@ class SettingsDialog(QDialog):
         # may get narrower than their longest item, so nothing is cut off at the right edge
         for form in self.forms.values():
             form.setRowWrapPolicy(QFormLayout.WrapLongRows)
-            for row in range(form.rowCount()):
-                item = form.itemAt(row, QFormLayout.LabelRole)
-                if item is not None and isinstance(item.widget(), QLabel):
-                    item.widget().setWordWrap(True)
         for box in self.findChildren(QComboBox):
             box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(12)
+        # the buttons last, so Tab goes sidebar → the page's fields → Cancel → Save
+        self.cancel_btn = QPushButton(t("cancel"), self)
+        self.cancel_btn.setAutoDefault(False)
+        self.cancel_btn.clicked.connect(self.reject)
+        buttons.addWidget(self.cancel_btn)
+        save = QPushButton(t("save"), self)
+        save.setAutoDefault(False)              # Enter in a field does not save (it did not before)
+        save.clicked.connect(self._save)
+        buttons.addWidget(save)
+        self._restyle()                         # the sidebar's own look (light mode)
         self.nav.currentRowChanged.connect(self._on_nav)
         start = SettingsDialog._last_page if SettingsDialog._last_page in self.PAGES else "general"
         self.show_page(start)
@@ -685,7 +684,10 @@ class SettingsDialog(QDialog):
         self.llm_status.setText(("✓ " if ok else "⚠ ") + msg)
 
     def _restyle(self) -> None:
-        self.setStyleSheet(theme.dialog_sheet(theme.current()) if theme.is_dark() else "")
+        dark = theme.is_dark()
+        self.setStyleSheet(theme.dialog_sheet(theme.current()) if dark else "")
+        if hasattr(self, "nav"):                # light mode: system look, but a spaced-out sidebar
+            self.nav.setStyleSheet("" if dark else theme.settings_nav_sheet(theme.current()))
 
     @staticmethod
     def _stats_label() -> QLabel:
