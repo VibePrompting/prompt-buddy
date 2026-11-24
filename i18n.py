@@ -137,6 +137,7 @@ _S: dict[str, tuple[str, str]] = {
     "bubble_suggest": ("Prompt Buddy – javaslatok a következő promptodra. Kattints.",
                        "Prompt Buddy – suggestions for your next prompt. Click."),
     "sugg_hint": ("Tab: elfogad · Alt+1–3: választ", "Tab: accept · Alt+1–3: choose"),
+    "notes_n": ("{n} jegyzet", "{n} notes"),
     "bubble_pending": ("Prompt Buddy – milyen lett az előző válasz? Kattints.",
                        "Prompt Buddy – how was the last answer? Click."),
     # -- panel -----------------------------------------------------------------------

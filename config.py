@@ -40,6 +40,7 @@ DEFAULTS = {
     "keywords_model": "claude-haiku-5-5",  # automatic skill keywords (was analyzer.KEYWORDS_MODEL)
     "provider_models": {},               # provider -> its saved task models (switching keeps both sets)
     "next_suggest": True,                # next-prompt suggestions after each answer (api mode only)
+    "vault_read_folders": [],            # top-level vault folders Prompt Buddy may read for context
     "suggest_model": "claude-haiku-5-5",  # the model of the next-prompt suggestions
 }
 

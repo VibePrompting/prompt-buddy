@@ -48,6 +48,7 @@ import theme
 import tools_catalog
 import usage
 import vault
+import vault_reader
 from flowlayout import FlowLayout
 from glass import CardFrame, EdgeGlow, GhostMark, Toast, fade_in, glow_effect, paint_ghost
 from guidecard import GuideBar, ScoreChip, SpeechBubble
@@ -221,6 +222,11 @@ def _category(cat: str) -> str:
 def _with_prefs(context: str, prefs: str) -> str:
     """The habits learned from the log (if any), after the context cards."""
     return f"{context}\n\n{prefs}" if prefs else context
+
+
+def _with_notes(context: str, block: str) -> str:
+    """The excerpts of the user's own vault notes (if any), after the cards and the habits."""
+    return f"{context}\n\n{block}" if block else context
 
 
 def _answer_of(q: dict) -> str:
@@ -1076,6 +1082,13 @@ class InputPanel(QWidget):
         self.status.setWordWrap(True)
         self.status.hide()
         inset.addWidget(self.status)
+        # which of the user's vault notes the calls got (titles in the tooltip)
+        self.notes_mark = QLabel(objectName="notesMark")
+        self.notes_mark.hide()
+        inset.addWidget(self.notes_mark)
+        self._picker = vault_reader.Picker()
+        self._vb_key: tuple = ()
+        self._vb = ""
 
         # page 1: assistant
         self.page_help = QWidget()
@@ -1545,6 +1558,7 @@ class InputPanel(QWidget):
     def on_delivered(self, ok: bool, message: str) -> None:
         self.edit.setEnabled(True)
         if ok:
+            self._reset_notes()                # the next prompt chooses its own notes
             if self._delivering and self._delivering[1]:
                 self.sent.emit(self._delivering[0])
             self._log_delivery()
@@ -1740,6 +1754,8 @@ class InputPanel(QWidget):
         self._seq += 1          # the result of the running analysis/rewrite is stale
         self.rewrite_btn.setEnabled(True)
         text = self.edit.toPlainText().strip()
+        if not text:
+            self._reset_notes()
         if text:
             self._ensure_session()
         elif self._session is not None:
@@ -1859,14 +1875,17 @@ class InputPanel(QWidget):
         project, mode, path = self._project, self._mode_text(), cfg["vault_path"]
         prefs = self.learner.preference_text()     # the habits learned from the log, for the model
         language = self._lang                      # within one round both calls get the same
+        notes = self._vault_block(text)            # local search, milliseconds, no model call
         self._run_deep(lambda: analyzer.questions(text, vault.load_bank(path), cfg, answered,
-                                                  _with_prefs(vault.load_context(path, project), prefs),
+                                                  _with_notes(_with_prefs(vault.load_context(path, project),
+                                                                          prefs), notes),
                                                   mode, language),
                        self._questions_done)
         level = self.level_combo.currentData() or 0
         if level and cfg["mode"] == "api":
             self._run_deep(lambda: analyzer.autofix(text, level, cfg,
-                                                    _with_prefs(vault.load_context(path, project), prefs),
+                                                    _with_notes(_with_prefs(vault.load_context(path, project),
+                                                                            prefs), notes),
                                                     mode, language),
                            lambda res, err: self._fix_done(res, err, level))
 
@@ -1976,6 +1995,35 @@ class InputPanel(QWidget):
         self._new_q = len(new[:3])
         self._update_q_toggle()
         self._set_status(t("covered_gone", n=gone) if gone else "")
+
+    # -- the user's vault notes (context) ------------------------------------
+    def _vault_block(self, text: str) -> str:
+        """The excerpt block of the user's own notes for this prompt ('' when off). The chosen
+        notes stay for the prompt, and the same notes give the same block (prompt caching)."""
+        if not vault_reader.enabled(self.cfg):
+            self._show_notes([])
+            return ""
+        try:
+            index = vault_reader.index_for(self.cfg["vault_path"], self.cfg["vault_read_folders"])
+            notes = self._picker.pick(index, text, self._project)
+            key = tuple((str(n.path), n.mtime) for n in notes)
+            if key != self._vb_key:
+                self._vb_key, self._vb = key, vault_reader.context_block(notes, text)
+        except OSError:
+            notes, self._vb_key, self._vb = [], (), ""
+        self._show_notes(notes if self._vb else [])
+        return self._vb
+
+    def _reset_notes(self) -> None:
+        self._picker.reset()
+        self._vb_key, self._vb = (), ""
+        self._show_notes([])
+
+    def _show_notes(self, notes) -> None:
+        if notes:
+            self.notes_mark.setText("📎 " + t("notes_n", n=len(notes)))
+            self.notes_mark.setToolTip("\n".join(n.title for n in notes))
+        self.notes_mark.setVisible(bool(notes))
 
     # -- next-prompt suggestions ---------------------------------------------
     def set_suggestions(self, items: list[dict]) -> None:
@@ -2798,9 +2846,11 @@ class InputPanel(QWidget):
         self._set_status(t("rewriting"))
         project, mode, prefs = self._project, self._mode_text(), self.learner.preference_text()
         language = lang.detect(text)           # the rewrite is in the user's original language
+        notes = self._vault_block(text)
         self._run(lambda: analyzer.rewrite_and_score(
             text, answers, vault.load_bank(cfg["vault_path"]), cfg,
-            _with_prefs(vault.load_context(cfg["vault_path"], project), prefs), mode, language),
+            _with_notes(_with_prefs(vault.load_context(cfg["vault_path"], project), prefs), notes),
+            mode, language),
             self._rewrite_done)
 
     # -- project context -------------------------------------------------
@@ -2809,6 +2859,8 @@ class InputPanel(QWidget):
         whether it already has a card in the vault."""
         if project == self._project and self.proj_btn.isHidden() != bool(project):
             return
+        if project != self._project:
+            self._reset_notes()                # another project: other notes
         self._project = project
         if project:
             try:
@@ -3052,6 +3104,7 @@ class Controller:
         cfg, mode = dict(self.cfg), self.panel._mode_text()
         try:
             context = vault.load_context(cfg["vault_path"], self.panel._project)
+            context = _with_notes(context, vault_reader.block_for(cfg, fired[-2000:], self.panel._project)[0])
         except OSError:
             context = ""
         examples = nextprompt.style_examples()

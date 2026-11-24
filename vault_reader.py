@@ -282,3 +282,58 @@ def context_block(notes: list[Note], text: str) -> str:
     if not parts:
         return ""
     return (HEADER + "\n".join(parts))[:BLOCK_CHARS]
+
+
+STICKY_MARGIN = 1.5      # a new best note replaces the current ones only if it scores this much higher
+_indexes: dict[tuple[str, tuple[str, ...]], Index] = {}
+
+
+def index_for(vault_path: str, folders) -> Index:
+    """One index per vault and folder list, shared by the panel and the suggestions."""
+    key = (str(vault_path), tuple(sorted(folders or ())))
+    if key not in _indexes:
+        _indexes.clear()                 # settings changed: the old index is not needed any more
+        _indexes[key] = Index(key[0], list(key[1]))
+    return _indexes[key]
+
+
+def enabled(cfg: dict) -> bool:
+    """Reading needs the AI (api mode) and at least one allowed folder."""
+    return cfg.get("mode") == "api" and bool(cfg.get("vault_read_folders"))
+
+
+class Picker:
+    """The notes chosen for one prompt. They stay while the user edits (so the block sent with the
+    calls, and with it the cached prompt prefix, does not change on every round); a new best note
+    replaces them only if it fits clearly better, or if they are gone."""
+
+    def __init__(self) -> None:
+        self.current: list[Note] = []
+
+    def reset(self) -> None:
+        self.current = []
+
+    def pick(self, index: Index, text: str, project: str = "") -> list[Note]:
+        notes = index.notes()
+        latest = {n.path: n for n in notes}
+        cur = [latest[n.path] for n in self.current if n.path in latest]
+        ranked = rank(notes, text, project)
+        if not ranked:
+            self.current = cur
+            return cur
+        scores = {n.path: s for s, n in ranked}
+        best_score, best = ranked[0]
+        cur_best = max((scores.get(n.path, 0.0) for n in cur), default=0.0)
+        if not cur or (best.path not in {n.path for n in cur} and best_score >= STICKY_MARGIN * cur_best):
+            cur = [n for _, n in ranked[:MAX_NOTES]]
+        self.current = cur
+        return cur
+
+
+def block_for(cfg: dict, text: str, project: str = "") -> tuple[str, list[Note]]:
+    """One-shot (no stickiness): the block and its notes for `text`; ('', []) when off."""
+    if not enabled(cfg):
+        return "", []
+    notes = [n for _, n in rank(index_for(cfg["vault_path"], cfg["vault_read_folders"]).notes(),
+                                text, project)[:MAX_NOTES]]
+    return context_block(notes, text), notes
