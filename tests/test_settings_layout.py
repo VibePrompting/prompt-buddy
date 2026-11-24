@@ -163,6 +163,25 @@ def test_save_errors(qapp) -> None:
         app.config.set_api_key = real_set
 
 
+def test_dark(qapp) -> None:
+    print("Dark mode")
+    import theme
+    check("the dark sheet styles the sidebar", "#settingsNav" in theme.dialog_sheet(theme.current()))
+    dlg = new_dialog()
+    check("light mode keeps the system look", dlg.styleSheet() == "")
+    theme.set_dark(True)
+    try:
+        dlg = new_dialog()
+        check("a dialog opened in dark mode styles its sidebar", "#settingsNav" in dlg.styleSheet())
+        theme.set_dark(False)
+        dlg2 = new_dialog()
+        theme.set_dark(True)
+        dlg2._restyle()
+        check("switching to dark while open restyles the sidebar", "#settingsNav" in dlg2.styleSheet())
+    finally:
+        theme.set_dark(False)
+
+
 CHILD = """
 import os, sys, tempfile
 from pathlib import Path
@@ -199,6 +218,7 @@ def main() -> int:
     test_advanced_and_size(qapp)
     test_cancel(qapp)
     test_save_errors(qapp)
+    test_dark(qapp)
     test_clean_exit()
     print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1

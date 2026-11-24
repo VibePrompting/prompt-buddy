@@ -265,7 +265,11 @@ A tálcaikon menüje: **Beállítások**, **Heti összefoglaló (eddigi hét)**,
 
 ## Beállítások
 
-A ⚙ ablakban (vagy a `config.json` fájlban):
+A ⚙ ablakban (vagy a `config.json` fájlban). Az ablak bal oldalán öt lap van: **Általános**
+(nyelv, megjelenés), **AI szolgáltató** (mód, szolgáltató, kulcs; a feladatonkénti modellek és a
+Jev-pontozás a *Haladó* részben), **Írássegítők** (prediktív szöveg, javaslatok, helyesírás,
+ajánlások), **Vault és napló** és **Használat** (statisztika és API-költség). Egy **Mentés** gomb
+menti minden lap változását; ha valami hiányzik, a Mentés megnyitja azt a lapot.
 
 | Beállítás | `config.json` kulcs | Alapérték | Leírás |
 |---|---|---|---|

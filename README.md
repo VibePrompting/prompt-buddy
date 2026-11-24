@@ -263,7 +263,11 @@ Tray icon menu: **Settings**, **Weekly summary (this week so far)**, **Quit**.
 
 ## Settings
 
-In the ⚙ window (or in `config.json`):
+In the ⚙ window (or in `config.json`). The window has five pages in a sidebar: **General**
+(language, look), **AI provider** (mode, provider, key; the models per task and the Jev scoring
+under *Advanced*), **Writing help** (predictive text, suggestions, spelling, recommendations),
+**Vault and log** and **Usage** (statistics and API cost). One **Save** button keeps the changes of
+every page; if something is missing, Save opens the page that needs it.
 
 | Setting | `config.json` key | Default | Description |
 |---|---|---|---|

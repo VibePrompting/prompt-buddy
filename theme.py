@@ -443,6 +443,14 @@ QPushButton {{ background: {th['input_bg']}; color: {th['popup_text']};
 QPushButton:hover {{ border-color: {th['input_focus']}; }}
 QToolTip {{ background: {th['popup_bg']}; color: {th['popup_text']};
     border: 1px solid {th['popup_border']}; }}
+QListWidget#settingsNav {{ background: {th['input_bg']}; color: {th['popup_text']};
+    border: none; border-radius: 8px; padding: 4px; outline: none; }}
+QListWidget#settingsNav::item {{ padding: 7px 10px; border-radius: 6px; }}
+QListWidget#settingsNav::item:selected {{ background: {th['selection']};
+    color: {th['selection_text']}; }}
+QScrollArea, QScrollArea > QWidget > QWidget#settingsPage {{ background: {th['popup_bg']}; border: none; }}
+QToolButton {{ background: transparent; color: {th['popup_text']}; border: none; padding: 4px 0; }}
+QToolButton:hover {{ color: {th['input_focus']}; }}
 """
 
 
