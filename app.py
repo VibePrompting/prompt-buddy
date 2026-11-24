@@ -23,8 +23,8 @@ from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QPa
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton,
-                               QSystemTrayIcon, QTextBrowser, QTextEdit, QToolTip,
-                               QVBoxLayout, QWidget)
+                               QScrollArea, QStackedWidget, QSystemTrayIcon, QTextBrowser,
+                               QTextEdit, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 import analyzer
 import completer
@@ -341,13 +341,17 @@ class Bubble(QWidget):
 
 
 class SettingsDialog(QDialog):
+    """Categories in a sidebar, one page each (like the Claude and ChatGPT settings), one Save."""
+    PAGES = ("general", "ai", "writing", "vault", "usage")   # stable ids, in sidebar order
+    _last_page = "general"                                    # the last page shown in this app run
+
     def __init__(self, cfg: dict, on_theme=None, on_dark=None) -> None:
         super().__init__()
         self.cfg = cfg
         self.setWindowTitle(t("settings_title"))
         self.setWindowFlags(self.windowFlags() | Qt.WindowStaysOnTopHint)
-        self.setMinimumWidth(480)
-        form = QFormLayout(self)
+        self.setMinimumSize(680, 460)
+        self.resize(760, 520)
         self.theme_combo = QComboBox()
         for theme_id in theme.ORDER:
             self.theme_combo.addItem(t("theme_" + theme_id), theme_id)
@@ -453,42 +457,138 @@ class SettingsDialog(QDialog):
         self.jev_test = QPushButton(t("s_jev_test"))
         self.jev_status = QLabel("")
         self.jev_test.clicked.connect(self._test_jev)
-        save = QPushButton(t("save"))
+        self._build_layout()
+        self._show_provider()
+
+    # -- layout: sidebar + pages -----------------------------------------------
+    def _build_layout(self) -> None:
+        # built top-down: every widget gets its Qt parent when it is created or added, so Python
+        # never owns a widget the dialog deletes too (built bottom-up it crashed at exit)
+        self.forms: dict[str, QFormLayout] = {}
+        outer = QHBoxLayout(self)
+        self.nav = QListWidget(self, objectName="settingsNav")
+        self.nav.setFixedWidth(170)
+        outer.addWidget(self.nav)
+        right = QVBoxLayout()
+        outer.addLayout(right, 1)
+        self.pages = QStackedWidget(self)
+        right.addWidget(self.pages, 1)
+        buttons = QHBoxLayout()
+        right.addLayout(buttons)
+        buttons.addStretch(1)
+        self.cancel_btn = QPushButton(t("cancel"), self)
+        self.cancel_btn.clicked.connect(self.reject)
+        buttons.addWidget(self.cancel_btn)
+        save = QPushButton(t("save"), self)
+        save.setDefault(True)
         save.clicked.connect(self._save)
+        buttons.addWidget(save)
+        build = {"general": self._page_general, "ai": self._page_ai, "writing": self._page_writing,
+                 "vault": self._page_vault, "usage": self._page_usage}
+        for pid in self.PAGES:
+            self.nav.addItem(t("s_cat_" + pid))
+            area = QScrollArea(self.pages)
+            area.setWidgetResizable(True)
+            area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            area.setFrameShape(QFrame.NoFrame)
+            self.pages.addWidget(area)
+            inner = QWidget(area, objectName="settingsPage")
+            col = QVBoxLayout(inner)
+            head = QLabel(t("s_cat_" + pid), inner, objectName="settingsHead")
+            font = head.font()
+            font.setBold(True)
+            font.setPointSizeF(font.pointSizeF() * 1.3)
+            head.setFont(font)
+            col.addWidget(head)
+            form = self.forms[pid] = QFormLayout()
+            col.addLayout(form)
+            build[pid](form, col)
+            col.addStretch(1)
+            area.setWidget(inner)
+        self.nav.currentRowChanged.connect(self._on_nav)
+        start = SettingsDialog._last_page if SettingsDialog._last_page in self.PAGES else "general"
+        self.show_page(start)
+
+    def _page_general(self, form: QFormLayout, _col) -> None:
         form.addRow(t("ui_lang"), self.ui_lang)
         form.addRow(t("s_theme"), self.theme_combo)
         form.addRow(t("s_dark"), self.dark)
+        form.addRow(t("s_glow"), self.glow)
+        form.addRow(t("s_bubble"), self.bubble)
+
+    def _page_ai(self, form: QFormLayout, col: QVBoxLayout) -> None:
         form.addRow(t("s_mode"), self.mode)
         form.addRow(t("s_llm"), self.llm)
         form.addRow(t("s_key"), self.key)
         form.addRow(t("s_base_url"), self.base_url)
         form.addRow(self.llm_test, self.llm_status)
+        note = QLabel(t("s_key_note"))
+        note.setWordWrap(True)
+        form.addRow(note)
+        # rarely needed: the model per task and the scoring provider (Jev)
+        self.advanced_btn = QToolButton()
+        self.advanced_btn.setCheckable(True)
+        self.advanced_btn.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.advanced = QWidget()
+        adv = self.forms["advanced"] = QFormLayout(self.advanced)
+        adv.setContentsMargins(0, 0, 0, 0)
         models_head = QLabel(t("s_models"))
         models_head.setToolTip(t("s_models_tip"))
-        form.addRow(models_head)
+        adv.addRow(models_head)
         for k in config.MODEL_KEYS:
-            form.addRow(t("s_m_" + k.removesuffix("_model")), self.models[k])
-        form.addRow(t("s_provider"), self.provider)
-        form.addRow(t("s_jev_key"), self.jev_key)
-        form.addRow(self.jev_test, self.jev_status)
-        form.addRow(t("s_vault"), self.vault)
-        form.addRow(t("s_glow"), self.glow)
-        form.addRow(t("s_vault_log"), self.vault_log)
+            adv.addRow(t("s_m_" + k.removesuffix("_model")), self.models[k])
+        adv.addRow(t("s_provider"), self.provider)
+        adv.addRow(t("s_jev_key"), self.jev_key)
+        adv.addRow(self.jev_test, self.jev_status)
+        col.addWidget(self.advanced_btn)
+        col.addWidget(self.advanced)
+        self.advanced_btn.toggled.connect(self._toggle_advanced)
+        self._toggle_advanced(False)
+
+    def _page_writing(self, form: QFormLayout, _col) -> None:
         form.addRow(t("s_complete"), self.complete)
         form.addRow(t("s_next_suggest"), self.next_suggest)
-        form.addRow(t("s_bubble"), self.bubble)
         form.addRow(t("s_spelling"), self.spelling)
         form.addRow(t("s_recommend"), self.recommend)
         form.addRow(t("s_auto_keywords"), self.auto_keywords)
-        form.addRow(QLabel(t("s_key_note")))
-        form.addRow(t("s_log"), self._stats_label())
-        form.addRow(t("s_usage"), self._usage_label())
+
+    def _page_vault(self, form: QFormLayout, _col) -> None:
+        form.addRow(t("s_vault"), self.vault)
+        form.addRow(t("s_vault_log"), self.vault_log)
         open_log = QPushButton(t("s_open_log"))
         open_log.clicked.connect(self._open_log)
         form.addRow(open_log)
-        form.addRow(save)
-        self._form = form
-        self._show_provider()
+
+    def _page_usage(self, form: QFormLayout, _col) -> None:
+        form.addRow(t("s_log"), self._stats_label())
+        form.addRow(t("s_usage"), self._usage_label())
+
+    def _toggle_advanced(self, on: bool) -> None:
+        self.advanced.setVisible(on)
+        self.advanced_btn.setText(("\u25be " if on else "\u25b8 ") + t("s_advanced"))
+
+    def _on_nav(self, row: int) -> None:
+        if 0 <= row < len(self.PAGES):
+            self.pages.setCurrentIndex(row)
+            SettingsDialog._last_page = self.PAGES[row]
+
+    def show_page(self, page_id: str) -> None:
+        self.nav.setCurrentRow(self.PAGES.index(page_id))
+
+    def current_page(self) -> str:
+        return self.PAGES[self.pages.currentIndex()]
+
+    def page_widget(self, page_id: str) -> QWidget:
+        """The page's inner widget (inside its scroll area)."""
+        return self.pages.widget(self.PAGES.index(page_id)).widget()
+
+    def _page_of(self, w: QWidget) -> str:
+        """The id of the page that holds `w` (a widget in Advanced belongs to the AI page)."""
+        for pid in self.PAGES:
+            page = self.page_widget(pid)
+            if page is w or page.isAncestorOf(w):
+                return pid
+        return ""
 
     # -- AI provider and models ------------------------------------------------
     MODEL_CHOICES = {
@@ -539,7 +639,7 @@ class SettingsDialog(QDialog):
         openai = self._llm_prov == "openai"
         has_key = bool(config.get_api_key(self._llm_prov, self._base_url()))
         self.key.setPlaceholderText(t("s_key_set") if has_key else ("sk-…" if openai else "sk-ant-…"))
-        self._form.setRowVisible(self.base_url, openai)
+        self.forms["ai"].setRowVisible(self.base_url, openai)
 
     def _needs_key(self) -> bool:
         """OpenAI's own endpoint and Anthropic need a key; a local compatible endpoint may not."""
