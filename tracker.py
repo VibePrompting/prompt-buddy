@@ -39,8 +39,6 @@ SESSION_SUFFIX = ", rename session"   # end of the name of the conversation-titl
 PROJECT_REFRESH_S = 5.0               # the active project's name is read less often (tree walk)
 POLL_S = 0.05            # window position (about 20 Hz; cheap Win32 call)
 REFIND_S = 1.0           # refreshing the input box position (UIA)
-EMPTY_TREE_RETRY_S = 3.0
-HEAVY_RETRY_S = 15.0     # in an expensive tree (VS Code) the missing box is searched less often
 FOCUS_POLL_S = 0.2       # watching the focused Claude box (= the active chat)
 
 
@@ -57,8 +55,8 @@ class Target:
     box_class: str
     title_contains: str = ""      # for a browser: only a tab with this in its title counts
     reads_project: bool = False   # the project name can be read from the header's breadcrumb
-    # a full input search is expensive in big trees (VS Code: 6000+ items, ~4 s): there we only
-    # search again if the element found has disappeared; otherwise we just update its position
+    # None: no regular re-search, only when the input has gone (big trees: VS Code 5000+ items,
+    # chatgpt.com on any browser tab); otherwise the input is searched again every refind_s
     refind_s: float | None = REFIND_S
     search_depth: int = 40
     assistant: str = "Claude"     # whom the prompt goes to (shown in the panel's texts)
@@ -105,7 +103,7 @@ TARGETS: tuple[Target, ...] = (
     # 2026-11-18 UIA probe (Chrome): the same input and box as the desktop app. A named chat's
     # tab title is only the chat's name ("Advertising … - Google Chrome"), so any browser tab
     # that is not claude.ai counts: the panel shows only where ChatGPT's box is found, and the
-    # search runs rarely (on switching to the window, then at most every HEAVY_RETRY_S).
+    # search runs rarely (on switching to the window, then on the window's back-off).
     Target("chatgpt.com", BROWSERS, CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
            assistant="ChatGPT", box_required=True, refind_s=None,
            conv_class=CHATGPT_CONV_CLASS, busy_names=CHATGPT_BUSY),
@@ -228,7 +226,44 @@ def retarget(fg: int, hwnd: int, current: Target | None) -> Target | None:
     return t
 
 
-SIDEBAR_MARGIN = 80          # px: texts further left than the input are the sidebar
+class Backoff:
+    """When to search a window again that has not yielded an input: 3 → 6 → 12 → … at most 60 s.
+    A wide target (any browser tab may be chatgpt.com) then costs almost nothing on tabs that never
+    have an input. Coming to the foreground gives one immediate attempt (the user may have just
+    opened the chat), keeping the failure count."""
+
+    STEPS = (3.0, 6.0, 12.0, 24.0, 48.0, 60.0)
+
+    def __init__(self) -> None:
+        self._next: dict[int, float] = {}
+        self._fails: dict[int, int] = {}
+
+    def due(self, hwnd: int, now: float) -> bool:
+        return now >= self._next.get(hwnd, 0.0)
+
+    def failed(self, hwnd: int, now: float) -> None:
+        n = self._fails.get(hwnd, 0) + 1
+        self._fails[hwnd] = n
+        self._next[hwnd] = now + self.STEPS[min(n, len(self.STEPS)) - 1]
+
+    def succeeded(self, hwnd: int) -> None:
+        self._next.pop(hwnd, None)
+        self._fails.pop(hwnd, None)
+
+    def foreground(self, hwnd: int, now: float) -> None:
+        self._next[hwnd] = now
+
+    def soon(self, hwnd: int, now: float, delay: float) -> None:
+        self._next[hwnd] = now + delay
+
+    def prune(self, alive) -> None:
+        for h in [h for h in self._next if not alive(h)]:
+            self.succeeded(h)
+        for h in [h for h in self._fails if not alive(h)]:
+            self._fails.pop(h, None)
+
+
+SIDEBAR_MARGIN = 80         # px: texts further left than the input are the sidebar
 CONV_POLL_S = 1.0            # reading the end of the conversation at most this often
 LIST_KIDS = 8                # an element with more children than this is a list (of messages): step in
 CONV_MAX_CALLS = 60          # at most this many UIA queries per read (Claude Code's chat has 6000+ items)
@@ -596,6 +631,7 @@ class ClaudeTracker(QThread):
             hwnd = 0
             target: Target | None = None
             found: dict[int, tuple] = {}     # hwnd -> (inp, box): no new search when switching back
+            backoff = Backoff()
             last_find = last_measure = last_project = last_focus = 0.0
             next_conv = 0.0
             last_state = State()
@@ -614,6 +650,7 @@ class ClaudeTracker(QThread):
                             inp, box = found.pop(fg, (None, None))
                             input_rect, self._measured_win, self._project = None, None, ""
                             last_find, last_project = 0.0, 0.0
+                            backoff.foreground(fg, now)
                             self._force_measure = True
                     if win is not None and not user32.IsWindow(hwnd):
                         found.pop(hwnd, None)
@@ -632,16 +669,20 @@ class ClaudeTracker(QThread):
                             if f is not None and (inp is None or not auto.ControlsAreSame(f, inp)):
                                 inp, box = f, self._composer_box_ctrl(f, target)
                                 last_find = now
+                                backoff.succeeded(hwnd)
                                 self._force_measure = True
-                        # 2) input search: repeated while the input is missing (less often in an expensive tree),
+                        # 2) input search: while the input is missing, on the window's back-off;
                         #    regularly in a cheap tree (Claude builds a new element for a new chat)
-                        retry = EMPTY_TREE_RETRY_S if target.refind_s is not None else HEAVY_RETRY_S
-                        if (inp is None and now - last_find > retry) or \
+                        if (inp is None and backoff.due(hwnd, now)) or \
                                 (inp is not None and target.refind_s is not None
                                  and now - last_find > target.refind_s):
                             last_find = now
                             inp, _n = self._find_input(win, target)
                             box = self._composer_box_ctrl(inp, target) if inp is not None else None
+                            if inp is None:
+                                backoff.failed(hwnd, now)
+                            else:
+                                backoff.succeeded(hwnd)
                             self._force_measure = True
                         # 3) updating the found box's position (cheap)
                         if inp is not None and (self._force_measure or now - last_measure > REFIND_S):
@@ -654,7 +695,7 @@ class ClaudeTracker(QThread):
                                 seen = self._input_at(inp, hwnd, target)
                                 if seen is False:
                                     input_rect = None
-                                    last_find = now - HEAVY_RETRY_S + 2.0   # search again in 2 s
+                                    backoff.soon(hwnd, now, 2.0)            # search again in 2 s
                                 elif seen is not None and not auto.ControlsAreSame(seen, inp):
                                     inp, box = seen, self._composer_box_ctrl(seen, target)
                                     input_rect = self._box_rect(inp, box)

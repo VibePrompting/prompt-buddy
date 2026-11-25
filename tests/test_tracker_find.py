@@ -75,8 +75,58 @@ def test_find_falls_back() -> None:
         tracker._find_all, T._find_input_walk = orig_all, staticmethod(orig_walk)
 
 
+def test_backoff_steps() -> None:
+    print("Back-off: 3 -> 6 -> 12 -> ... at most 60 s per window")
+    b, h = tracker.Backoff(), 7
+    check("a new window is due", b.due(h, 0.0))
+    b.failed(h, 0.0)
+    check("not due at 2.9 s", not b.due(h, 2.9))
+    check("due at 3.0 s", b.due(h, 3.0))
+    b.failed(h, 3.0)
+    check("second gap is 6 s", not b.due(h, 8.9) and b.due(h, 9.0))
+    t = 9.0
+    for _ in range(6):
+        b.failed(h, t)
+        t += 1000.0
+    b.failed(h, 0.0)
+    check("capped at 60 s", not b.due(h, 59.9) and b.due(h, 60.0))
+    b.succeeded(h)
+    check("after a success: due at once", b.due(h, 0.0))
+
+
+def test_backoff_foreground() -> None:
+    print("Back-off: coming to the foreground gives one immediate attempt")
+    b, h = tracker.Backoff(), 7
+    for i in range(6):
+        b.failed(h, float(i))
+    b.foreground(h, 100.0)
+    check("due right away", b.due(h, 100.0))
+    b.failed(h, 100.0)
+    check("the failure count is kept (60 s, not 3 s)", not b.due(h, 103.0) and b.due(h, 160.0))
+
+
+def test_backoff_soon() -> None:
+    print("Back-off: soon()")
+    b, h = tracker.Backoff(), 7
+    b.failed(h, 0.0)
+    b.soon(h, 50.0, 2.0)
+    check("not due at 51.9", not b.due(h, 51.9))
+    check("due at 52", b.due(h, 52.0))
+
+
+def test_backoff_prune() -> None:
+    print("Back-off: closed windows are forgotten")
+    b = tracker.Backoff()
+    b.failed(1, 0.0)
+    b.failed(2, 0.0)
+    b.prune(lambda h: h == 1)
+    check("the live window keeps its wait", not b.due(1, 1.0))
+    check("the closed window is unknown again", b.due(2, 1.0))
+
+
 def main() -> int:
-    for fn in (test_pick_input, test_pick_session_button, test_find_falls_back):
+    for fn in (test_pick_input, test_pick_session_button, test_find_falls_back, test_backoff_steps,
+               test_backoff_foreground, test_backoff_soon, test_backoff_prune):
         fn()
     print()
     if FAILS:
