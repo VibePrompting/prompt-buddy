@@ -71,6 +71,15 @@ analyzer.autofix = fake("autofix")
 analyzer.rewrite_and_score = fake("rewrite")
 
 
+def _no_score(*_a, **_kw):
+    # the typing-pause score round: no network in the tests (a thread still trying to reach the
+    # provider at exit crashed the process with exit code 127)
+    raise analyzer.AnalysisError("fake", fatal=False)
+
+
+analyzer.score = _no_score
+
+
 def build_vault() -> None:
     p = VAULT / "40 Gazdasági" / "41 Iktatás" / "Számla iktatás.md"
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -165,8 +174,10 @@ def test_ai_pick(app, pb) -> None:
     def fake_pick(cfg, text, cands):
         calls.append((text, [n.title for n in cands]))
         time.sleep(0.05)
-        if isinstance(reply[0], Exception):
-            raise reply[0]
+        if reply[0] == "error":
+            # a fresh exception each time: a stored one would keep the worker thread's frames (and
+            # the Worker) alive past the QApplication through its traceback, crashing the exit
+            raise analyzer.AnalysisError("down", fatal=False)
         return [n for n in cands if n.title in (reply[0] or ())]
 
     orig = vault_reader.ai_pick
@@ -211,11 +222,12 @@ def test_ai_pick(app, pb) -> None:
         check("the next prompt asks again (its own session)", len(calls) == 2, str(len(calls)))
 
         calls.clear()
-        reply[0] = analyzer.AnalysisError("down", fatal=False)
+        reply[0] = "error"
         panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
         deep(app, panel, VAGUE)
         wait(app, 500)
         deep(app, panel, VAGUE + " most")
+        wait(app, 300)                 # deep() returns while its worker threads are still finishing
         check("a failed pick: quiet, the local result stays, no new call",
               len(calls) == 1 and panel._picker.ai is None and "down" not in panel.status.text(),
               f"{len(calls)} {panel.status.text()!r}")
