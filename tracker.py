@@ -39,6 +39,8 @@ SESSION_SUFFIX = ", rename session"   # end of the name of the conversation-titl
 PROJECT_REFRESH_S = 5.0               # the active project's name is read less often (tree walk)
 POLL_S = 0.05            # window position (about 20 Hz; cheap Win32 call)
 REFIND_S = 1.0           # refreshing the input box position (UIA)
+PRUNE_S = 30.0           # closed windows leave the caches this often
+ERROR_LIMIT = 3          # loop errors in a row before everything is reset
 FOCUS_POLL_S = 0.2       # watching the focused Claude box (= the active chat)
 
 
@@ -224,6 +226,19 @@ def retarget(fg: int, hwnd: int, current: Target | None) -> Target | None:
     if t is None or (fg == hwnd and t is current):
         return None
     return t
+
+
+def on_loop_error(streak: int, limit: int = ERROR_LIMIT) -> tuple[int, bool]:
+    """-> (new streak, full reset?). A single error (an element that vanished mid-call) only drops
+    the current input; only `limit` errors in a row reset the window and the state."""
+    streak += 1
+    return (0, True) if streak >= limit else (streak, False)
+
+
+def prune_found(found: dict[int, tuple], alive) -> None:
+    """Drops closed windows from the found-input cache (in place)."""
+    for h in [h for h in found if not alive(h)]:
+        del found[h]
 
 
 class Backoff:
@@ -632,6 +647,7 @@ class ClaudeTracker(QThread):
             target: Target | None = None
             found: dict[int, tuple] = {}     # hwnd -> (inp, box): no new search when switching back
             backoff = Backoff()
+            streak, last_prune = 0, 0.0
             last_find = last_measure = last_project = last_focus = 0.0
             next_conv = 0.0
             last_state = State()
@@ -639,6 +655,10 @@ class ClaudeTracker(QThread):
             while self._running:
                 now = time.time()
                 try:
+                    if now - last_prune > PRUNE_S:
+                        last_prune = now
+                        prune_found(found, user32.IsWindow)
+                        backoff.prune(user32.IsWindow)
                     # 1) switch to the supported window that came to the foreground (our own panel does not count)
                     fg = user32.GetForegroundWindow()
                     if fg and _pid_of(fg) != self._own_pid:
@@ -713,12 +733,20 @@ class ClaudeTracker(QThread):
                             if res is not None:
                                 self.conversation.emit(f"{target.name}:{hwnd}", res[0], res[1])
                     state = self._state(hwnd, input_rect, target)
+                    streak = 0
                 except Exception:
-                    # the UI restarted / the element was lost: search again
-                    found.pop(hwnd, None)
-                    win = inp = box = input_rect = target = None
-                    hwnd = 0
-                    state = State()
+                    # the element was lost: search for the input again; only repeated errors (the UI
+                    # restarted) drop the window too. Other windows' cached inputs stay.
+                    streak, full = on_loop_error(streak)
+                    inp = box = input_rect = None
+                    if full:
+                        found.pop(hwnd, None)
+                        win = target = None
+                        hwnd = 0
+                    try:
+                        state = self._state(hwnd, None, target)
+                    except Exception:
+                        state = State()
                 if state != last_state:
                     last_state = state
                     self.changed.emit(state)

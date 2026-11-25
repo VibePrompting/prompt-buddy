@@ -124,9 +124,25 @@ def test_backoff_prune() -> None:
     check("the closed window is unknown again", b.due(2, 1.0))
 
 
+def test_on_loop_error() -> None:
+    print("Loop errors: only the 3rd in a row resets everything")
+    check("1st", tracker.on_loop_error(0) == (1, False))
+    check("2nd", tracker.on_loop_error(1) == (2, False))
+    check("3rd: full reset, streak restarts", tracker.on_loop_error(2) == (0, True))
+
+
+def test_prune_found() -> None:
+    print("The found-input cache forgets closed windows")
+    x, y = object(), object()
+    found = {1: x, 2: y}
+    tracker.prune_found(found, {1}.__contains__)
+    check("only the live window stays", found == {1: x})
+
+
 def main() -> int:
     for fn in (test_pick_input, test_pick_session_button, test_find_falls_back, test_backoff_steps,
-               test_backoff_foreground, test_backoff_soon, test_backoff_prune):
+               test_backoff_foreground, test_backoff_soon, test_backoff_prune, test_on_loop_error,
+               test_prune_found):
         fn()
     print()
     if FAILS:
