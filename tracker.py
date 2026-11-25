@@ -251,12 +251,49 @@ def _conv_scope(inp, target: Target):
     return last if not target.conv_class else None
 
 
+def _uia():
+    """The comtypes IUIAutomation instance. `_AutomationClient` is an internal name of the
+    uiautomation package (2.0.29), so this is the only place that touches it."""
+    import uiautomation.uiautomation as _u
+    return _u._AutomationClient.instance().IUIAutomation
+
+
+def _find_all(win, control_type: int) -> list[tuple[object, str, str]]:
+    """All elements of `control_type` under the window, as (element, class, name), in one native
+    call with class and name cached. The uiautomation Compare search asks every element over COM
+    one by one (2026-11-25: VS Code 23.3 s → 0.18 s, Claude desktop 2.1 s → 0.08 s)."""
+    uia = _uia()
+    req = uia.CreateCacheRequest()
+    for prop in (auto.PropertyId.ClassNameProperty, auto.PropertyId.NameProperty):
+        req.AddProperty(prop)
+    cond = uia.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, control_type)
+    return [(e, e.CachedClassName or "", e.CachedName or "")
+            for e in _elements(win.Element.FindAllBuildCache(_TREE_DESCENDANTS, cond, req))]
+
+
+def pick_input(cands: list[tuple[object, str, str]], target: Target, has_box) -> object | None:
+    """The first element (tree order) whose class contains the target's input class, and, where
+    the target requires it, that sits inside the input box (`has_box(element)`)."""
+    for el, cls, _name in cands:
+        if cls and target.input_class in cls and (not target.box_required or has_box(el)):
+            return el
+    return None
+
+
+def pick_session_button(cands: list[tuple[object, str, str]]) -> object | None:
+    """The conversation-title button ("<title>, rename session") among the buttons."""
+    return next((el for el, _cls, name in cands if name.endswith(SESSION_SUFFIX)), None)
+
+
+def _wrap(el):
+    return auto.Control.CreateControlFromElement(el)
+
+
 def _uia_query():
     """(cache request: name, type, rect; "has a name" condition; true condition) for one read.
     One FindAllBuildCache call returns many elements with these already fetched: about 20× faster
     than asking each element (2026-11-19: Claude desktop 0.96 s → 0.10 s)."""
-    import uiautomation.uiautomation as _u
-    uia = _u._AutomationClient.instance().IUIAutomation
+    uia = _uia()
     req = uia.CreateCacheRequest()
     for prop in (auto.PropertyId.NameProperty, auto.PropertyId.ControlTypeProperty,
                  auto.PropertyId.BoundingRectangleProperty):
@@ -267,8 +304,7 @@ def _uia_query():
 
 def _name_condition(names: tuple[str, ...]):
     """UIA condition: the element's name is one of `names` (None if there are none)."""
-    import uiautomation.uiautomation as _u
-    uia = _u._AutomationClient.instance().IUIAutomation
+    uia = _uia()
     cond = None
     for n in names:
         c = uia.CreatePropertyCondition(auto.PropertyId.NameProperty, n)
@@ -434,6 +470,18 @@ class ClaudeTracker(QThread):
     # -- search ---------------------------------------------------------
     @staticmethod
     def _find_input(win, target: Target):
+        """-> (input or None, number of Edit candidates; -1 when the walk fallback ran)."""
+        try:
+            cands = _find_all(win, auto.ControlType.EditControl)
+        except Exception:
+            return ClaudeTracker._find_input_walk(win, target), -1
+        el = pick_input(cands, target,
+                        lambda e: ClaudeTracker._composer_box_ctrl(_wrap(e), target) is not None)
+        return (_wrap(el) if el is not None else None), len(cands)
+
+    @staticmethod
+    def _find_input_walk(win, target: Target):
+        """The old element-by-element search: only a fallback if the native call fails."""
         ctrl = win.EditControl(searchDepth=target.search_depth,
                                Compare=lambda c, _d: target.input_class in (c.ClassName or "")
                                and (not target.box_required
@@ -492,10 +540,10 @@ class ClaudeTracker(QThread):
         convenience feature.
         """
         try:
-            btn = win.ButtonControl(searchDepth=40,
-                                    Compare=lambda c, _d: c.Name.endswith(SESSION_SUFFIX))
-            if not btn.Exists(0, 0):
+            el = pick_session_button(_find_all(win, auto.ControlType.ButtonControl))
+            if el is None:
                 return ""
+            btn = _wrap(el)
             b = btn.BoundingRectangle
             scope = btn
             for _ in range(3):
@@ -592,7 +640,7 @@ class ClaudeTracker(QThread):
                                 (inp is not None and target.refind_s is not None
                                  and now - last_find > target.refind_s):
                             last_find = now
-                            inp = self._find_input(win, target)
+                            inp, _n = self._find_input(win, target)
                             box = self._composer_box_ctrl(inp, target) if inp is not None else None
                             self._force_measure = True
                         # 3) updating the found box's position (cheap)
