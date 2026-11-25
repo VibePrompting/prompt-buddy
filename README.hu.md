@@ -142,6 +142,13 @@ kiválasztott jegyzetek a prompt szerkesztése közben megmaradnak. A panelen a 
 jelzés mutatja, melyik jegyzeteket használta (a címek a buborékban). A Prompt Buddy saját mappáit
 (mentett promptok, napló, heti összefoglaló) és a OneDrive „csak online” fájljait sosem olvassa.
 
+A **Jegyzetek keresése → Helyi keresés + AI, ha bizonytalan** beállítással (alapból: *Csak helyi
+keresés*) ha egy prompt helyi találata gyenge vagy nem egyértelmű, a háttérben egy olcsó hívás (a
+javaslatok modellje) választ: a prompt elejét és legfeljebb 10 jelölt jegyzet címét, mappáját és
+címkéit kapja meg, a szövegüket soha. Sosem kell rá várnod: az aktuális kör a helyi találattal megy
+ki, az AI választása a következő körtől számít. Promptonként legfeljebb egy ilyen hívás; a
+*Használat* lapon `notes` néven látszik.
+
 ### Mentett promptok
 A **Mentett** fülön minden korábbi prompt megtalálható. A program relevancia szerint ajánl
 közülük (legfeljebb 10-et), hogy egy jól bevált promptot újra tudj használni.
@@ -302,6 +309,7 @@ menti minden lap változását; ha valami hiányzik, a Mentés megnyitja azt a l
 | Javaslat-buborék | `suggest_bubble` | be | ki: csak kiemelés, a javaslat súgóként |
 | Prediktív szöveg | `complete_mode` | `ai` | `off`, `local` (ingyenes, offline) vagy `ai` (helyi + AI) |
 | Következő-prompt javaslatok | `next_suggest` | be | minden válasz után 1–3 rövid javaslat a következő promptodra (`api` mód); a beszélgetés végét is elküldi |
+| Jegyzetek keresése | `vault_finder` | `local` | `local`: csak helyi keresés (AI-hívás nélkül); `ai`: helyi keresés + egy olcsó AI-választás, ha a helyi találat bizonytalan |
 | Mappák, amelyeket a Prompt Buddy olvashat | `vault_read_folders` | egyik sem | a vault felső szintű mappái, amelyek jegyzetei kontextusként használhatók (`api` mód); 2–3 illő jegyzet rövid kivágata megy a prompttal |
 | Skill-ajánló | `recommend_tools` | be | |
 | Automatikus kulcsszavak új skillekhez | `recommend_auto_keywords` | ki | Haiku 5.5, kb. 0,001 $ elemenként |
@@ -349,7 +357,9 @@ angol mezőnevek is használhatók. A magyar elrendezés:
   alapértelmezés) a beszélgetés vége is: az utolsó válasz és az utolsó üzeneted, legfeljebb kb.
   5 000 karakter, válaszonként egyszer. Ha a **Mappák, amelyeket a Prompt Buddy olvashat** résznél
   kipipálsz mappákat, azokból 2–3 illő jegyzet rövid kivágata (legfeljebb kb. 1 500 karakter) is
-  megy a prompttal; a többi mappából semmi. Offline módban semmi.
+  megy a prompttal; a többi mappából semmi. A **Jegyzetek keresése → Helyi keresés + AI, ha
+  bizonytalan** beállításnál egy bizonytalan prompt első 600 karaktere és legfeljebb 10 ilyen jegyzet
+  címe, mappája és címkéi is kimegy egyszer, a választáshoz. Offline módban semmi.
 - **API-kulcsok:** a Windows Hitelesítőadat-kezelőben, soha nem fájlban vagy a vaultban.
 - **Helyi adatok** (`%APPDATA%\PromptBuddy\`): `config.json`, a napló (`naplo\`), a költségnapló
   (`usage\`). Ezek nem kerülnek a vaultba, és nem szinkronizálódnak.

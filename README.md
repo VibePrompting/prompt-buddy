@@ -139,6 +139,13 @@ sections, about 1 500 characters at most. The chosen notes stay while you edit t
 **📎 N notes** mark in the panel shows which notes were used (titles in its tooltip). Prompt Buddy's
 own folders (saved prompts, log, weekly summary) and OneDrive "online-only" files are never read.
 
+With **Finding notes → Local search + AI when unsure** (default: *Local search only*), a prompt
+whose local result is weak or unclear gets one cheap background call (the suggestion model): it
+receives the start of the prompt and the titles, folders and tags of up to 10 candidate notes, never
+their text, and picks the fitting ones. You never wait for it: the current round goes out with the
+local result, and the AI's choice counts from the next round. At most one such call per prompt; it
+shows as `notes` on the *Usage* page.
+
 ### Saved prompts
 The **Saved** tab lists all your earlier prompts. Prompt Buddy recommends the most relevant ones
 (up to 10), so you can reuse a prompt that worked well.
@@ -299,6 +306,7 @@ every page; if something is missing, Save opens the page that needs it.
 | Suggestion bubble | `suggest_bubble` | on | off: highlight only, the suggestion appears as a tooltip |
 | Predictive text | `complete_mode` | `ai` | `off`, `local` (free, offline) or `ai` (local + AI) |
 | Next-prompt suggestions | `next_suggest` | on | after each answer, 1–3 short suggestions for your next prompt (`api` mode); sends the end of the conversation |
+| Finding notes | `vault_finder` | `local` | `local`: local search only (no AI call); `ai`: local search + one cheap AI pick when the local result is unsure |
 | Folders Prompt Buddy may read | `vault_read_folders` | none | top-level vault folders whose notes may be used as context (`api` mode); a short excerpt of 2–3 fitting notes goes with the prompt |
 | Skill suggestions | `recommend_tools` | on | |
 | Auto keywords for new skills | `recommend_auto_keywords` | off | Haiku 5.5, about $0.001 per item |
@@ -346,7 +354,9 @@ may use English or Hungarian field names; both are understood.
   of the conversation is sent too: the last answer and your last message, at most about 5 000
   characters, once per answer. If you tick folders under **Folders Prompt Buddy may read**, a short
   excerpt (about 1 500 characters at most) of 2–3 fitting notes from those folders goes with the
-  prompt; nothing from the other folders. In offline mode, nothing.
+  prompt; nothing from the other folders. With **Finding notes → Local search + AI when unsure**,
+  an unsure prompt also sends its first 600 characters and the titles, folders and tags of up to 10
+  of those notes once, for the pick. In offline mode, nothing.
 - **API keys:** stored in Windows Credential Manager, never in a file or in the vault.
 - **Local data** (`%APPDATA%\PromptBuddy\`): `config.json`, the log (`naplo\`) and the cost log
   (`usage\`). These do not go to the vault and are not synced.

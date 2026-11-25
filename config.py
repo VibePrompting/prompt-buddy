@@ -41,6 +41,7 @@ DEFAULTS = {
     "provider_models": {},               # provider -> its saved task models (switching keeps both sets)
     "next_suggest": True,                # next-prompt suggestions after each answer (api mode only)
     "vault_read_folders": [],            # top-level vault folders Prompt Buddy may read for context
+    "vault_finder": "local",             # finding notes: "local" search only, or "ai" when it is unsure
     "suggest_model": "claude-haiku-5-5",  # the model of the next-prompt suggestions
 }
 

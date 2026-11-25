@@ -152,6 +152,77 @@ def test_mark_layout(app, pb) -> None:
               f"{panel.height()} vs {h0}")
 
 
+VAGUE = "szeretnék egy jobb munkafolyamatot a beérkező papírokhoz"   # no word of any title
+
+
+def test_ai_pick(app, pb) -> None:
+    """Phase C: with "AI when unsure", an unsure prompt gets one background pick; the round goes out
+    at once with the local result and the next round uses the AI's choice."""
+    print("The AI pick (Phase C)")
+    calls: list[tuple] = []
+    reply: list = [None]
+
+    def fake_pick(cfg, text, cands):
+        calls.append((text, [n.title for n in cands]))
+        time.sleep(0.05)
+        if isinstance(reply[0], Exception):
+            raise reply[0]
+        return [n for n in cands if n.title in (reply[0] or ())]
+
+    orig = vault_reader.ai_pick
+    vault_reader.ai_pick = fake_pick
+    try:
+        reply[0] = ("Számla iktatás",)
+        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        panel.edit.setPlainText(VAGUE)
+        deep(app, panel, VAGUE)
+        q = SEEN["questions"][0] if SEEN["questions"] else ""
+        check("the first round goes out at once, with the local result (nothing)", BLOCK not in q)
+        wait(app, 2000, until=lambda: panel._picker.ai is not None)
+        check("an unsure prompt: one pick call", len(calls) == 1, str(calls))
+        check("the candidates are from the allowed folders only",
+              bool(calls) and "Titok" not in calls[0][1], str(calls[:1]))
+        deep(app, panel, VAGUE + " lépésenként")
+        q = SEEN["questions"][0] if SEEN["questions"] else ""
+        check("the next round gets the AI's note", BLOCK in q and "Számla iktatás" in q, q[-150:])
+        check("the 📎 mark shows it", "Számla iktatás" in panel.notes_mark.toolTip())
+        deep(app, panel, VAGUE + " lépésenként, röviden")
+        wait(app, 200)
+        check("once per prompt session", len(calls) == 1, str(len(calls)))
+
+        calls.clear()
+        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"])          # default: local only
+        deep(app, panel, VAGUE)
+        wait(app, 200)
+        check("local only (default): no pick call", calls == [])
+
+        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        deep(app, panel, PROMPT)
+        wait(app, 200)
+        check("a clear local winner: no pick call", calls == [], str(calls))
+
+        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        deep(app, panel, VAGUE)
+        panel._reset_notes()                               # sent / cleared / another project meanwhile
+        wait(app, 500)
+        check("a late result after a reset is dropped", panel._picker.ai is None)
+        deep(app, panel, VAGUE)
+        wait(app, 500)
+        check("the next prompt asks again (its own session)", len(calls) == 2, str(len(calls)))
+
+        calls.clear()
+        reply[0] = analyzer.AnalysisError("down", fatal=False)
+        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        deep(app, panel, VAGUE)
+        wait(app, 500)
+        deep(app, panel, VAGUE + " most")
+        check("a failed pick: quiet, the local result stays, no new call",
+              len(calls) == 1 and panel._picker.ai is None and "down" not in panel.status.text(),
+              f"{len(calls)} {panel.status.text()!r}")
+    finally:
+        vault_reader.ai_pick = orig
+
+
 def test_off(app, pb) -> None:
     print("Off")
     panel = new_panel(pb)                          # no folders allowed (the default)
@@ -200,6 +271,7 @@ def main() -> int:
     else:
         test_calls(app, pb)
         test_mark_layout(app, pb)
+        test_ai_pick(app, pb)
         test_off(app, pb)
         # the Controller (with its own panel) in a process of its own: next to the panels above it
         # made the process exit with code 127 after all checks passed (main does the same; test only)

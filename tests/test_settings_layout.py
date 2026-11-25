@@ -263,6 +263,22 @@ def test_read_folders(qapp) -> None:
     check("another vault path lists that vault's folders", listed == ["Másik"], str(listed))
 
 
+def test_vault_finder(qapp) -> None:
+    print("Finding notes (local / AI when unsure)")
+    cfg = new_cfg()
+    dlg = new_dialog(cfg)
+    combo = dlg.vault_finder
+    check("on the Vault page", dlg._page_of(combo) == "vault")
+    check("default: local search only", combo.currentData() == "local")
+    check("two choices", [combo.itemData(i) for i in range(combo.count())] == ["local", "ai"])
+    combo.setCurrentIndex(1)
+    dlg._save()
+    check("saved", cfg.get("vault_finder") == "ai", str(cfg.get("vault_finder")))
+    check("reopened: kept", new_dialog(cfg).vault_finder.currentData() == "ai")
+    cfg["vault_finder"] = "nonsense"
+    check("a wrong value shows local", new_dialog(cfg).vault_finder.currentData() == "local")
+
+
 def test_save_errors(qapp) -> None:
     print("A save error shows its page")
     KEYS.clear()
@@ -368,6 +384,7 @@ def main() -> int:
     test_enter_does_not_save(qapp)
     test_polish(qapp)
     test_read_folders(qapp)
+    test_vault_finder(qapp)
     test_save_errors(qapp)
     test_dark(qapp)
     test_clean_exit()

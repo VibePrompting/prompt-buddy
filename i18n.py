@@ -140,6 +140,20 @@ _S: dict[str, tuple[str, str]] = {
     "notes_n": ("{n} jegyzet", "{n} notes"),
     "s_read_folders": ("Mappák, amelyeket a Prompt Buddy olvashat",
                        "Folders Prompt Buddy may read"),
+    "s_vault_finder": ("Jegyzetek keresése", "Finding notes"),
+    "finder_local": ("Csak helyi keresés", "Local search only"),
+    "finder_ai": ("Helyi keresés + AI, ha bizonytalan", "Local search + AI when unsure"),
+    "s_vault_finder_tip": (
+        "Csak helyi keresés: a jegyzeteket a gépeden, AI-hívás és költség nélkül választja ki. "
+        "Helyi keresés + AI, ha bizonytalan: ha a helyi találat gyenge vagy nem egyértelmű, egy olcsó "
+        "modell választ a háttérben, promptonként legfeljebb egyszer (a prompt eleje és legfeljebb 10 "
+        "jegyzet címe, mappája és címkéi mennek ki, a jegyzetek szövege nem). Sosem kell rá várnod: "
+        "a választása a következő körtől számít.",
+        "Local search only: the notes are chosen on your computer, with no AI call and no cost. "
+        "Local search + AI when unsure: when the local result is weak or unclear, a cheap model picks "
+        "in the background, at most once per prompt (the start of the prompt and the titles, folders "
+        "and tags of up to 10 notes are sent, not the notes' text). You never wait for it: its choice "
+        "counts from the next round."),
     "s_read_folders_tip": (
         "A kipipált mappák jegyzeteiből a Prompt Buddy rövid kivágatot küld a prompttal (döntések, "
         "feltételezések, nyitott kérdések; legfeljebb kb. 1500 karakter), hogy jobban értse a "

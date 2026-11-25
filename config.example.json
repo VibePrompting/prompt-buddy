@@ -29,5 +29,6 @@
   "provider_models": {},
   "next_suggest": true,
   "vault_read_folders": [],
+  "vault_finder": "local",
   "suggest_model": "claude-haiku-5-5"
 }

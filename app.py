@@ -584,6 +584,12 @@ class SettingsDialog(QDialog):
         head.setToolTip(t("s_read_folders_tip"))
         form.addRow(head)
         form.addRow(self.read_folders)
+        self.vault_finder = QComboBox()
+        self.vault_finder.addItem(t("finder_local"), "local")
+        self.vault_finder.addItem(t("finder_ai"), "ai")
+        self.vault_finder.setCurrentIndex(1 if vault_reader.finder(self.cfg) == "ai" else 0)
+        self.vault_finder.setToolTip(t("s_vault_finder_tip"))
+        form.addRow(t("s_vault_finder"), self.vault_finder)
         open_log = QPushButton(t("s_open_log"))
         open_log.clicked.connect(self._open_log)
         form.addRow(open_log)
@@ -844,6 +850,7 @@ class SettingsDialog(QDialog):
         self.cfg["vault_read_folders"] = sorted(
             self.read_folders.item(i).text() for i in range(self.read_folders.count())
             if self.read_folders.item(i).checkState() == Qt.Checked)
+        self.cfg["vault_finder"] = self.vault_finder.currentData()
         turned_on = self.auto_keywords.currentData() and not self.cfg.get("recommend_auto_keywords")
         self.cfg["recommend_auto_keywords"] = self.auto_keywords.currentData()
         config.save(self.cfg)
@@ -1118,6 +1125,8 @@ class InputPanel(QWidget):
         self._picker = vault_reader.Picker()
         self._vb_key: tuple = ()
         self._vb = ""
+        self._notes_gen = 0                    # the prompt session of the notes: a late AI pick is dropped
+        self._pick_workers: set[Worker] = set()
 
         # page 1: assistant
         self.page_help = QWidget()
@@ -2035,6 +2044,8 @@ class InputPanel(QWidget):
         try:
             index = vault_reader.index_for(self.cfg["vault_path"], vault_reader.folders_of(self.cfg))
             notes = self._picker.pick(index, text, self._project)
+            if vault_reader.finder(self.cfg) == "ai":
+                self._ask_pick(index, text)
             key = tuple((str(n.path), n.mtime) for n in notes)
             if key != self._vb_key:
                 self._vb_key, self._vb = key, vault_reader.context_block(notes, text)
@@ -2043,7 +2054,26 @@ class InputPanel(QWidget):
         self._show_notes(notes if self._vb else [])
         return self._vb
 
+    def _ask_pick(self, index, text: str) -> None:
+        """Phase C: the local result is unsure, so a cheap model picks from the candidates, in the
+        background and once per prompt session. This round already went out with the local
+        result; the next one uses the AI's choice. A failed pick is quiet (the local result stays)."""
+        cands = self._picker.ai_candidates(index, text, self._project)
+        if not cands:
+            return
+        cfg = dict(self.cfg)
+        w = Worker(self._notes_gen, lambda: vault_reader.ai_pick(cfg, text, cands))
+        self._pick_workers.add(w)
+        w.done.connect(lambda seq, res, err, w=w: self._picked(w, seq, res, err))
+        w.start()
+
+    def _picked(self, w: Worker, seq: int, notes, err: str) -> None:
+        self._pick_workers.discard(w)
+        if seq == self._notes_gen and not err and notes is not None:
+            self._picker.set_ai(notes)
+
     def _reset_notes(self) -> None:
+        self._notes_gen += 1                   # a pick still running belongs to the old prompt
         self._picker.reset()
         self._vb_key, self._vb = (), ""
         self._show_notes([])
