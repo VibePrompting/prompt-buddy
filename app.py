@@ -3353,7 +3353,7 @@ def main() -> int:
             pass
     threading.Thread(target=last_week, daemon=True).start()
     start_tool_keywords(cfg)
-    tracker = ClaudeTracker(os.getpid())
+    tracker = ClaudeTracker(os.getpid(), debug="--debug" in sys.argv)
     controller = Controller(tracker, cfg)  # noqa: F841 – must be kept alive
     tray = make_tray(app, controller)      # noqa: F841 – must be kept alive
     if "--debug" in sys.argv:

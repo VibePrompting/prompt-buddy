@@ -139,10 +139,19 @@ def test_prune_found() -> None:
     check("only the live window stays", found == {1: x})
 
 
+def test_find_log_line() -> None:
+    print("The --debug timing line")
+    check("format", tracker.find_log_line("Claude desktop", 0.0812, True, 3)
+          == "[find] Claude desktop: 0.08s found=True edits=3")
+    check("fallback shows edits=-1", tracker.find_log_line("claude.ai", 1.5, False, -1)
+          == "[find] claude.ai: 1.50s found=False edits=-1")
+    check("the box is measured every 0.2 s", tracker.MEASURE_S == 0.2)
+
+
 def main() -> int:
     for fn in (test_pick_input, test_pick_session_button, test_find_falls_back, test_backoff_steps,
                test_backoff_foreground, test_backoff_soon, test_backoff_prune, test_on_loop_error,
-               test_prune_found):
+               test_prune_found, test_find_log_line):
         fn()
     print()
     if FAILS:

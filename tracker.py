@@ -38,7 +38,8 @@ COMPOSER_CLASS = "rounded-composer"   # Tailwind class of the input box
 SESSION_SUFFIX = ", rename session"   # end of the name of the conversation-title button in the header
 PROJECT_REFRESH_S = 5.0               # the active project's name is read less often (tree walk)
 POLL_S = 0.05            # window position (about 20 Hz; cheap Win32 call)
-REFIND_S = 1.0           # refreshing the input box position (UIA)
+REFIND_S = 1.0           # searching a cheap tree again for a new input (UIA)
+MEASURE_S = 0.2          # measuring the found box's position (one cheap UIA call)
 PRUNE_S = 30.0           # closed windows leave the caches this often
 ERROR_LIMIT = 3          # loop errors in a row before everything is reset
 FOCUS_POLL_S = 0.2       # watching the focused Claude box (= the active chat)
@@ -226,6 +227,11 @@ def retarget(fg: int, hwnd: int, current: Target | None) -> Target | None:
     if t is None or (fg == hwnd and t is current):
         return None
     return t
+
+
+def find_log_line(target: str, seconds: float, found: bool, edits: int) -> str:
+    """One --debug line per input search (edits = Edit candidates; -1 = the walk fallback ran)."""
+    return f"[find] {target}: {seconds:.2f}s found={found} edits={edits}"
 
 
 def on_loop_error(streak: int, limit: int = ERROR_LIMIT) -> tuple[int, bool]:
@@ -459,8 +465,9 @@ class ClaudeTracker(QThread):
     delivered = Signal(bool, str)   # (success, message)
     conversation = Signal(str, str, bool)   # (window key, end of the conversation, still answering)
 
-    def __init__(self, own_pid: int):
+    def __init__(self, own_pid: int, debug: bool = False):
         super().__init__()
+        self._debug = debug
         self._own_pid = own_pid
         self._running = True
         self._measured_win = None
@@ -697,7 +704,11 @@ class ClaudeTracker(QThread):
                                 (inp is not None and target.refind_s is not None
                                  and now - last_find > target.refind_s):
                             last_find = now
-                            inp, _n = self._find_input(win, target)
+                            t0 = time.perf_counter()
+                            inp, n = self._find_input(win, target)
+                            if self._debug:
+                                print(find_log_line(target.name, time.perf_counter() - t0,
+                                                    inp is not None, n), flush=True)
                             box = self._composer_box_ctrl(inp, target) if inp is not None else None
                             if inp is None:
                                 backoff.failed(hwnd, now)
@@ -705,7 +716,7 @@ class ClaudeTracker(QThread):
                                 backoff.succeeded(hwnd)
                             self._force_measure = True
                         # 3) updating the found box's position (cheap)
-                        if inp is not None and (self._force_measure or now - last_measure > REFIND_S):
+                        if inp is not None and (self._force_measure or now - last_measure > MEASURE_S):
                             last_measure = now
                             self._force_measure = False
                             input_rect = self._box_rect(inp, box)
