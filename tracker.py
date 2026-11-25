@@ -234,6 +234,12 @@ def find_log_line(target: str, seconds: float, found: bool, edits: int) -> str:
     return f"[find] {target}: {seconds:.2f}s found={found} edits={edits}"
 
 
+def back_to_foreground(fg: int, hwnd: int, prev_fg: int, title: str, prev_title: str) -> bool:
+    """The tracked window is in the foreground again after another app, or its title changed
+    (a tab switch in the same browser window): it deserves an attempt despite its back-off."""
+    return fg == hwnd and (prev_fg != fg or title != prev_title)
+
+
 def on_loop_error(streak: int, limit: int = ERROR_LIMIT) -> tuple[int, bool]:
     """-> (new streak, full reset?). A single error (an element that vanished mid-call) only drops
     the current input; only `limit` errors in a row reset the window and the state."""
@@ -655,6 +661,7 @@ class ClaudeTracker(QThread):
             found: dict[int, tuple] = {}     # hwnd -> (inp, box): no new search when switching back
             backoff = Backoff()
             streak, last_prune = 0, 0.0
+            prev_fg, prev_title = 0, ""
             last_find = last_measure = last_project = last_focus = 0.0
             next_conv = 0.0
             last_state = State()
@@ -679,6 +686,12 @@ class ClaudeTracker(QThread):
                             last_find, last_project = 0.0, 0.0
                             backoff.foreground(fg, now)
                             self._force_measure = True
+                        # the same window back from another app, or a tab switch inside it
+                        # (retarget sees no switch then): one immediate attempt too
+                        title = _title_of(fg) if fg == hwnd else ""
+                        if hwnd and back_to_foreground(fg, hwnd, prev_fg, title, prev_title):
+                            backoff.foreground(hwnd, now)
+                        prev_fg, prev_title = fg, title
                     if win is not None and not user32.IsWindow(hwnd):
                         found.pop(hwnd, None)
                         win = inp = box = input_rect = target = None

@@ -124,6 +124,15 @@ def test_backoff_prune() -> None:
     check("the closed window is unknown again", b.due(2, 1.0))
 
 
+def test_back_to_foreground() -> None:
+    print("The tracked window coming back (or a tab switch in it) earns an immediate attempt")
+    f = tracker.back_to_foreground
+    check("back from another app", f(5, 5, 9, "ChatGPT - Chrome", "ChatGPT - Chrome"))
+    check("tab switch in the same window (title changed)", f(5, 5, 5, "ChatGPT - Chrome", "News - Chrome"))
+    check("still in the foreground, nothing changed", not f(5, 5, 5, "ChatGPT - Chrome", "ChatGPT - Chrome"))
+    check("another window in the foreground", not f(9, 5, 5, "x", "y"))
+
+
 def test_on_loop_error() -> None:
     print("Loop errors: only the 3rd in a row resets everything")
     check("1st", tracker.on_loop_error(0) == (1, False))
@@ -150,7 +159,7 @@ def test_find_log_line() -> None:
 
 def main() -> int:
     for fn in (test_pick_input, test_pick_session_button, test_find_falls_back, test_backoff_steps,
-               test_backoff_foreground, test_backoff_soon, test_backoff_prune, test_on_loop_error,
+               test_backoff_foreground, test_backoff_soon, test_backoff_prune, test_back_to_foreground, test_on_loop_error,
                test_prune_found, test_find_log_line):
         fn()
     print()
