@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from collections import OrderedDict
 
 # uiautomation already sets the DPI mode; Qt's own attempt is just noise
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
@@ -62,6 +63,7 @@ ORB = 52            # size of the orb widget (the orb + its glow)
 GAP = 6             # distance from the input box
 PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
+SUGG_KEPT_MAX = 8   # windows whose last next-prompt suggestions are kept
 HOP_MS = 320         # the ghost hops on a better score and on an accepted suggestion
 RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # colours of the native settings window and of the dot
 SUGGEST_DOT = "#7cb8ff"     # the ghost's second dot: next-prompt suggestions are ready
@@ -2050,7 +2052,9 @@ class InputPanel(QWidget):
         if notes:
             self.notes_mark.setText("📎 " + t("notes_n", n=len(notes)))
             self.notes_mark.setToolTip("\n".join(n.title for n in notes))
-        self.notes_mark.setVisible(bool(notes))
+        if self.notes_mark.isVisibleTo(self) != bool(notes):
+            self.notes_mark.setVisible(bool(notes))
+            self._relayout()               # its own row: the panel's height follows it
 
     # -- next-prompt suggestions ---------------------------------------------
     def set_suggestions(self, items: list[dict]) -> None:
@@ -3098,6 +3102,10 @@ class Controller:
         self._conv_key = ""
         self._sugg_tail = ""                    # the answer the shown suggestions were made for
         self._last_tail = ""                    # the end of the conversation read last
+        # the last suggestions per window with the answer they belong to: a passing glitch (window
+        # minimised or restored, a half-drawn read, another window for a moment) clears the panel,
+        # and the same answer read again brings them back without a new call
+        self._sugg_kept: OrderedDict[str, tuple[str, list]] = OrderedDict()
         self._sugg_workers: set[Worker] = set()
         tracker.conversation.connect(self._on_conversation)
         self.panel.sent.connect(self.answers.sent)
@@ -3125,6 +3133,11 @@ class Controller:
         elif self._sugg_tail and not nextprompt.same_answer(self._sugg_tail, tail):
             self._clear_suggestions()           # a new answer is being written
         self._last_tail = tail
+        kept = self._sugg_kept.get(key)
+        if (kept and not busy and not self.panel._suggestions
+                and nextprompt.same_answer(kept[0], tail)):
+            self._sugg_tail = tail
+            self.panel.set_suggestions(kept[1])
         fired = self.answers.feed(key, tail, busy, self._now())
         if fired is None or not nextprompt.enabled(self.cfg):
             return
@@ -3146,6 +3159,10 @@ class Controller:
         if not items or key != self._conv_key or not nextprompt.same_answer(self._last_tail, tail):
             return
         self._sugg_tail = tail
+        self._sugg_kept[key] = (tail, list(items))
+        self._sugg_kept.move_to_end(key)
+        while len(self._sugg_kept) > SUGG_KEPT_MAX:
+            self._sugg_kept.popitem(last=False)
         self.panel.set_suggestions(items)
         if not self.panel.isVisible():
             self.bubble.set_suggest(True)
@@ -3162,6 +3179,7 @@ class Controller:
         self.tracker.set_reading(on)
         if not on:
             self._clear_suggestions()
+            self._sugg_kept.clear()
 
     def on_delivered(self, ok: bool, message: str) -> None:
         self.panel.on_delivered(ok, message)

@@ -127,6 +127,31 @@ def test_calls(app, pb) -> None:
     check("a project change resets the selection", panel._picker.current == [])
 
 
+def test_mark_layout(app, pb) -> None:
+    """The 📎 row takes room of its own: the panel grows with it, the feedback bar is not squeezed."""
+    print("The mark's room")
+    from types import SimpleNamespace
+    for theme_name in ("classic", "talking_ghost"):
+        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], panel_theme=theme_name)
+        panel.set_pending({"final_text": "A previous prompt"})
+        wait(app, 200)
+        h0 = panel.height()
+        panel._show_notes([SimpleNamespace(title="Számla iktatás")])
+        wait(app, 200)
+        grown = panel.height() - h0
+        check(f"{theme_name}: the panel grows by the mark's row", grown >= panel.notes_mark.sizeHint().height(),
+              f"grew {grown} px")
+        bar = panel.fb_bar
+        btn = panel.fb_skip
+        bottom = btn.mapTo(bar, btn.rect().bottomLeft()).y()
+        check(f"{theme_name}: the feedback buttons are not cut off", bottom < bar.height(),
+              f"button bottom {bottom}, bar {bar.height()}")
+        panel._show_notes([])
+        wait(app, 200)
+        check(f"{theme_name}: the panel shrinks back without the mark", panel.height() == h0,
+              f"{panel.height()} vs {h0}")
+
+
 def test_off(app, pb) -> None:
     print("Off")
     panel = new_panel(pb)                          # no folders allowed (the default)
@@ -174,6 +199,7 @@ def main() -> int:
         test_suggestions(app, pb)
     else:
         test_calls(app, pb)
+        test_mark_layout(app, pb)
         test_off(app, pb)
         # the Controller (with its own panel) in a process of its own: next to the panels above it
         # made the process exit with code 127 after all checks passed (main does the same; test only)

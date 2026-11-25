@@ -251,6 +251,61 @@ def test_controller(app, pb) -> None:
         nextprompt.run = orig
 
 
+def test_restore(app, pb) -> None:
+    """A passing glitch (a window being minimised or restored, another window for a moment, a
+    half-drawn read) must not lose the suggestions for good: the same answer brings them back."""
+    print("Restoring the suggestions")
+    import tracker
+    runs: list[str] = []
+
+    def fake_run(tail, cfg, watcher, mode="", context="", examples=None):
+        runs.append(tail)
+        return list(ITEMS)
+
+    orig = nextprompt.run
+    nextprompt.run = fake_run
+    try:
+        ctrl = pb.Controller(tracker.ClaudeTracker(os.getpid()), new_cfg())
+        clock = [1000.0]
+        ctrl._now = lambda: clock[0]
+
+        def feed(t: str, at: float, busy: bool = False, k: str = "Claude Code:7") -> None:
+            clock[0] = at
+            ctrl._on_conversation(k, t, busy)
+
+        tail = "Here is the plan.\nShall I build it?"
+        feed(tail, 1000.0)
+        feed(tail, 1000.0 + nextprompt.STABLE_S + 0.1)
+        wait(app, 2000, until=lambda: ctrl.panel.suggestions_shown())
+        check("the suggestions arrive", ctrl.panel.suggestions_shown() and len(runs) == 1)
+
+        feed("Here is the plan.", 1010.0)                    # half-drawn while the window comes back
+        feed(tail, 1011.0)
+        check("a half-drawn read: the same answer brings them back", ctrl.panel.suggestions_shown())
+
+        feed("another chat", 1020.0, k="Claude desktop:9")   # another window for a moment
+        feed(tail, 1021.0)
+        check("another window for a moment: they come back", ctrl.panel.suggestions_shown())
+
+        ctrl.panel.set_target("Claude desktop")               # the surface read wrongly for a moment
+        ctrl.panel.set_target("Claude Code")
+        feed(tail, 1030.0)
+        check("a surface change for a moment: they come back", ctrl.panel.suggestions_shown())
+        check("bringing them back costs no new call", len(runs) == 1, str(len(runs)))
+
+        feed(tail + "\nA new answer is being written", 1040.0, busy=True)
+        check("a new answer still clears them", not ctrl.panel.suggestions_shown())
+
+        ctrl.cfg["next_suggest"] = False
+        ctrl.panel.settings_saved.emit()
+        ctrl.cfg["next_suggest"] = True
+        ctrl.panel.settings_saved.emit()
+        feed(tail, 1050.0)
+        check("switched off: nothing is brought back", not ctrl.panel.suggestions_shown())
+    finally:
+        nextprompt.run = orig
+
+
 def test_learning() -> None:
     print("Learning")
     for text, sugg in (("zebrafish edited", {"text": "x", "edited": True}),
@@ -272,6 +327,7 @@ def main() -> int:
     test_accept(app, pb)
     test_bubble(app, pb)
     test_controller(app, pb)
+    test_restore(app, pb)
     test_learning()
     print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
