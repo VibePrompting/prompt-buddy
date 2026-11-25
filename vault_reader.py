@@ -393,17 +393,20 @@ def ai_pick(cfg: dict, text: str, cands: list[Note]) -> list[Note]:
              for i, n in enumerate(cands, 1)]
     user = f"PROMPT:\n<<<\n{text[:AI_PROMPT_CHARS]}\n>>>\n\nNOTES:\n" + "\n".join(lines)
     reply, _stop = analyzer._ask_full(model, PICK_SYSTEM, user, PICK_MAX_TOKENS, PICK_SCHEMA, kind="notes")
-    try:
-        data = analyzer._json(reply)
-    except (analyzer.AnalysisError, ValueError):
-        return []
+    # an unusable answer is a failure (the local result stays), not "none" (which would send no notes
+    # for the rest of the prompt): only a valid empty list means none fits
+    data = analyzer._json(reply)
     picks = data.get("picks") if isinstance(data, dict) else None
+    if not isinstance(picks, list):
+        raise analyzer.AnalysisError(analyzer.tr("e_parse"))
     out: list[Note] = []
-    for i in picks if isinstance(picks, list) else []:
+    for i in picks:
         if type(i) is int and 1 <= i <= len(cands) and cands[i - 1] not in out:
             out.append(cands[i - 1])
         if len(out) == MAX_NOTES:
             break
+    if picks and not out:
+        raise analyzer.AnalysisError(analyzer.tr("e_parse"))
     return out
 
 
@@ -444,8 +447,19 @@ class Picker:
     def pick(self, index: Index, text: str, project: str = "") -> list[Note]:
         notes = index.notes()
         latest = {n.path: n for n in notes}
-        if self.ai is not None:               # the AI's choice holds (deleted notes drop out)
+        if self.ai is not None:               # the AI's choice holds (deleted notes drop out) ...
             self.ai = [latest[n.path] for n in self.ai if n.path in latest]
+            ranked = rank(notes, text, project)
+            # ... until the prompt has taken shape: a sure local result that clearly beats it wins
+            # (the AI is not asked again in this session)
+            if not unsure(ranked):
+                scores = {n.path: s for s, n in ranked}
+                best_score, best = ranked[0]
+                ai_best = max((scores.get(n.path, 0.0) for n in self.ai), default=0.0)
+                if best.path not in {n.path for n in self.ai} and best_score >= STICKY_MARGIN * ai_best:
+                    self.ai = None
+                    self.current = [n for _, n in ranked[:MAX_NOTES]]
+                    return self.current
             self.current = list(self.ai)
             return self.current
         cur = [latest[n.path] for n in self.current if n.path in latest]

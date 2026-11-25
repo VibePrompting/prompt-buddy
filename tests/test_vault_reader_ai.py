@@ -130,12 +130,16 @@ def test_ai_pick() -> None:
         check("bad and repeated indexes are dropped", [n.path for n in got] == [cands[1].path])
         with_fake({"picks": [1, 2, 3, 4, 5]})
         check("at most MAX_NOTES", len(vr.ai_pick(cfg, "számla", cands)) == vr.MAX_NOTES)
-        with_fake("not json at all")
-        check("unparsable: none", vr.ai_pick(cfg, "számla", cands) == [])
         with_fake({"picks": []})
         check("an empty list: none", vr.ai_pick(cfg, "számla", cands) == [])
-        with_fake({"other": 1})
-        check("no picks key: none", vr.ai_pick(cfg, "számla", cands) == [])
+        for bad in ("not json at all", {"other": 1}, {"picks": "1"}, {"picks": [0, 99, "x"]}, [1, 2]):
+            with_fake(bad)
+            try:
+                vr.ai_pick(cfg, "számla", cands)
+                raised = False
+            except analyzer.AnalysisError:
+                raised = True
+            check(f"an unusable answer {bad!r} is a failure, not 'none'", raised)
         with_fake(analyzer.AnalysisError("boom"))
         try:
             vr.ai_pick(cfg, "számla", cands)
@@ -174,6 +178,15 @@ def test_picker() -> None:
           if idx2.notes(force=True) is not None else False)
     p.set_ai([])
     check("the AI said none: no notes", p.pick(idx2, "számla") == [])
+    p.set_ai([moc])
+    check("an unsure local result keeps the AI's choice", [n.title for n in p.pick(idx2, "számla")] == ["NBO — MOC"])
+    got = [n.title for n in p.pick(idx2, "számla iktatás")]
+    check("a sure, clearly better local result replaces the AI's choice", got[:1] == ["Számla iktatás"], str(got))
+    check("and the AI is not asked again in this session", p.ai is None and p.asked
+          and p.ai_candidates(idx2, "számla") is None)
+    p.set_ai([])
+    got = [n.title for n in p.pick(idx2, "számla iktatás")]
+    check("after 'none', a sure local result is used", got[:1] == ["Számla iktatás"], str(got))
     p.reset()
     check("reset clears the AI slot", p.ai is None and p.asked is False)
     check("after reset: local again", p.pick(idx2, "számla") != [])
