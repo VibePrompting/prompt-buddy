@@ -44,7 +44,7 @@ CACHE_READ_BY_MODEL = {
     "gpt-6.1-terra": 0.05,
 }
 
-KINDS = ("score", "questions", "autofix", "rewrite", "complete", "answer", "keywords", "suggest")
+KINDS = ("score", "questions", "autofix", "rewrite", "complete", "answer", "keywords", "suggest", "notes")
 
 _lock = threading.Lock()
 
