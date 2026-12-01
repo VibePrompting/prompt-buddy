@@ -17,8 +17,8 @@ LOOP_PROMPTS = [
      "keep": ["src/auth"], "goal": False},
     {"text": "/goal használatával javítsd ki a 2 mp-es kilépési hibát a tracker.py-ban.",
      "keep": ["tracker.py", "2 mp|2 másodperc"], "goal": True},
-    {"text": "Migrate the 12 VBA macros in NBO_Prod_Current.xlam to the new module layout, one by one.",
-     "keep": ["12", "NBO_Prod_Current.xlam"], "goal": False},
+    {"text": "Migrate the 12 VBA macros in Sales_Tools.xlam to the new module layout, one by one.",
+     "keep": ["12", "Sales_Tools.xlam"], "goal": False},
     {"text": "Írd meg a docs mappába a teljes dokumentációt (telepítés, használat, architektúra), "
              "és addig ne állj le, amíg minden fejezet kész.",
      "keep": ["docs"], "goal": False},

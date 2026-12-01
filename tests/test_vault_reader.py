@@ -21,19 +21,19 @@ import vault_reader as vr  # noqa: E402
 
 FAILS: list[str] = []
 V = Path(tempfile.mkdtemp(prefix="pb_vault_reader_"))
-ALLOWED = ["10 NBO", "40 Gazdasági", "50 Prompt Buddy"]
+ALLOWED = ["10 Webshop", "40 Pénzügyek", "50 Prompt Buddy"]
 
 MOC = """---
 tags:
-  - nbo
+  - webshop
   - lc
 aliases:
-  - akkreditív
+  - árajánlat
 status: folyamatban
 ---
-# NBO — MOC
+# Projekt — MOC
 
-Bevezető szöveg az NBO-ról.
+Bevezető szöveg a webshopról.
 
 ## Döntésnapló
 - 2026-10-01 Az LC-sablon Word alapú marad.
@@ -63,12 +63,12 @@ def write(rel: str, text: str | bytes) -> Path:
 
 
 def build() -> None:
-    write("10 NBO/NBO — MOC.md", MOC)
-    write("10 NBO/Sablon útmutató.md", "# Sablon útmutató\n\nÁltalános sablon leírás.\n")
-    write("40 Gazdasági/41 Iktatás/Számla iktatás.md",
+    write("10 Webshop/Projekt — MOC.md", MOC)
+    write("10 Webshop/Sablon útmutató.md", "# Sablon útmutató\n\nÁltalános sablon leírás.\n")
+    write("40 Pénzügyek/41 Iktatás/Számla iktatás.md",
           "# Számla iktatás\n\nA beérkező számlák iktatása kézzel történik.\n\nMás bekezdés.\n")
-    write("40 Gazdasági/Sablon útmutató.md", "# Sablon útmutató\n\nMásik sablon.\n")
-    write("70 Privát/Titok.md", "# Titok\n\nszámlák akkreditív sablon iktatás\n")
+    write("40 Pénzügyek/Sablon útmutató.md", "# Sablon útmutató\n\nMásik sablon.\n")
+    write("70 Privát/Titok.md", "# Titok\n\nszámlák árajánlat sablon iktatás\n")
     write("50 Prompt Buddy/Prompt Buddy.md", "# Prompt Buddy\n\n## Döntésnapló\n- A döntés.\n")
     write("50 Prompt Buddy/Kontextus/Rólam.md", "# Rólam\n\nszámlák iktatás\n")
     write("50 Prompt Buddy/Prompt-napló/x.md", "# x\n\nszámlák iktatás\n")
@@ -87,15 +87,15 @@ def test_index() -> None:
     check("Prompt Buddy's own folders are never listed",
           not any(s in f for f in found for s in ("Kontextus", "Prompt-napló", "Mentett promptok")), str(found))
     check("Prompt Buddy's other notes are listed", "50 Prompt Buddy/Prompt Buddy.md" in found)
-    check("subfolders are searched", "40 Gazdasági/41 Iktatás/Számla iktatás.md" in found)
-    moc = next(n for n in idx.notes() if n.title == "NBO — MOC")
-    check("frontmatter: tags and aliases", moc.tags == ("nbo", "lc") and moc.aliases == ("akkreditív",),
+    check("subfolders are searched", "40 Pénzügyek/41 Iktatás/Számla iktatás.md" in found)
+    moc = next(n for n in idx.notes() if n.title == "Projekt — MOC")
+    check("frontmatter: tags and aliases", moc.tags == ("webshop", "lc") and moc.aliases == ("árajánlat",),
           f"{moc.tags} {moc.aliases}")
     check("headings", "Döntésnapló" in moc.headings, str(moc.headings))
     check("no folders, no notes", vr.Index(str(V), []).notes() == [])
     check("a missing folder is ignored", vr.Index(str(V), ["99 Nincs"]).notes() == [])
     check("readable folders: the top-level folders",
-          vr.readable_folders(str(V)) == ["10 NBO", "40 Gazdasági", "50 Prompt Buddy", "70 Privát"],
+          vr.readable_folders(str(V)) == ["10 Webshop", "40 Pénzügyek", "50 Prompt Buddy", "70 Privát"],
           str(vr.readable_folders(str(V))))
 
 
@@ -105,33 +105,33 @@ def test_rank() -> None:
     r = vr.rank(notes, "a számlák iktatását automatizálnám")
     check("Hungarian suffixes: the invoice note first", r and r[0][1].title == "Számla iktatás",
           str([(round(s, 1), n.title) for s, n in r[:3]]))
-    r = vr.rank(notes, "akkreditív sablon")
-    check("an alias finds the MOC", r and r[0][1].title == "NBO — MOC", str([n.title for _, n in r[:3]]))
-    r = vr.rank(notes, "sablon útmutató", project="NBO")
-    check("the active project wins a tie", r and r[0][1].folder == "10 NBO", str([(n.folder, n.title) for _, n in r[:3]]))
+    r = vr.rank(notes, "árajánlat sablon")
+    check("an alias finds the MOC", r and r[0][1].title == "Projekt — MOC", str([n.title for _, n in r[:3]]))
+    r = vr.rank(notes, "sablon útmutató", project="Webshop")
+    check("the active project wins a tie", r and r[0][1].folder == "10 Webshop", str([(n.folder, n.title) for _, n in r[:3]]))
     check("only stop words or short words: nothing", vr.rank(notes, "ok mehet") == [])
 
 
 def test_excerpt() -> None:
     print("Excerpts")
     idx = vr.Index(str(V), ALLOWED)
-    moc = next(n for n in idx.notes() if n.title == "NBO — MOC")
-    ex = vr.excerpt(moc, "akkreditív", 800)
+    moc = next(n for n in idx.notes() if n.title == "Projekt — MOC")
+    ex = vr.excerpt(moc, "árajánlat", 800)
     check("decisions and open questions are cut out", "Word alapú" in ex and "hagyja jóvá" in ex, ex)
     check("other sections are left out", "nem kell a kivágatba" not in ex, ex)
     inv = next(n for n in idx.notes() if n.title == "Számla iktatás")
     ex = vr.excerpt(inv, "számlák iktatása", 800)
     check("no decision section: the paragraphs with the prompt's words", "kézzel" in ex and "Más bekezdés" not in ex, ex)
-    block = vr.context_block([moc, inv], "akkreditív számla")
+    block = vr.context_block([moc, inv], "árajánlat számla")
     check("the block is capped", 0 < len(block) <= vr.BLOCK_CHARS, str(len(block)))
-    check("the block is stable", block == vr.context_block([moc, inv], "akkreditív számla"))
+    check("the block is stable", block == vr.context_block([moc, inv], "árajánlat számla"))
     check("no notes, no block", vr.context_block([], "x") == "")
 
 
 def test_faults() -> None:
     print("Faults")
-    write("10 NBO/Rossz fejléc.md", "---\ntags: [a, b\naliases:\n\t- x\n# Rossz fejléc\n\nszöveg\n")
-    write("10 NBO/Latin.md", "# Latin\n\nsz\xe1mla".encode("latin-1"))
+    write("10 Webshop/Rossz fejléc.md", "---\ntags: [a, b\naliases:\n\t- x\n# Rossz fejléc\n\nszöveg\n")
+    write("10 Webshop/Latin.md", "# Latin\n\nsz\xe1mla".encode("latin-1"))
     try:
         notes = vr.Index(str(V), ALLOWED).notes()
         ok = True
@@ -141,14 +141,14 @@ def test_faults() -> None:
     check("broken frontmatter and non-UTF-8 files do not crash", ok)
     check("broken frontmatter: indexed by title", "Rossz fejléc" in titles(notes), str(titles(notes)))
 
-    gone = write("10 NBO/Eltűnő.md", "# Eltűnő\n\n## Döntésnapló\n- d\n")
+    gone = write("10 Webshop/Eltűnő.md", "# Eltűnő\n\n## Döntésnapló\n- d\n")
     idx = vr.Index(str(V), ALLOWED)
     note = next(n for n in idx.notes() if n.title == "Eltűnő")
     gone.unlink()
     check("a deleted note gives an empty excerpt", vr.excerpt(note, "d", 500) == "")
     check("a deleted note leaves the index", "Eltűnő" not in titles(idx.notes(force=True)))
 
-    p = write("10 NBO/Változó.md", "---\ntags:\n  - regi\n---\n# Változó\n")
+    p = write("10 Webshop/Változó.md", "---\ntags:\n  - regi\n---\n# Változó\n")
     idx = vr.Index(str(V), ALLOWED)
     idx.notes()
     p.write_text("---\ntags:\n  - uj\n---\n# Változó\n", encoding="utf-8")
@@ -170,19 +170,19 @@ def test_review_fixes() -> None:
     """Final review: nothing outside the allowed folders, whatever the folder value or the links."""
     print("Review fixes")
     drive = V.drive or "C:"
-    for bad in (drive, drive.lower(), str(V), "..", "10 NBO/..", str(V / "70 Privát"), "70 Privát\\..\\70 Privát"):
+    for bad in (drive, drive.lower(), str(V), "..", "10 Webshop/..", str(V / "70 Privát"), "70 Privát\\..\\70 Privát"):
         got = titles(vr.Index(str(V), [bad]).notes())
         check(f"the folder value {bad!r} reads nothing", got == [], str(got[:3]))
 
     import _winapi
-    link = V / "10 NBO" / "link"
-    loop = V / "10 NBO" / "loop"
-    own = V / "10 NBO" / "pbown"
+    link = V / "10 Webshop" / "link"
+    loop = V / "10 Webshop" / "loop"
+    own = V / "10 Webshop" / "pbown"
     try:
         _winapi.CreateJunction(str(V / "70 Privát"), str(link))
-        _winapi.CreateJunction(str(V / "10 NBO"), str(loop))
+        _winapi.CreateJunction(str(V / "10 Webshop"), str(loop))
         _winapi.CreateJunction(str(V / "50 Prompt Buddy" / "Kontextus"), str(own))
-        got = titles(vr.Index(str(V), ["10 NBO"]).notes(force=True))
+        got = titles(vr.Index(str(V), ["10 Webshop"]).notes(force=True))
         check("a junction to a folder that is not allowed is not followed", "Titok" not in got, str(got))
         check("a junction to Prompt Buddy's own folder is not followed", "Rólam" not in got, str(got))
         check("a looping junction does not repeat notes", len(got) == len(set(got)), str(len(got)))
@@ -199,7 +199,7 @@ def test_review_fixes() -> None:
     got = picker.pick(idx, "írj egy python osztályt az időjárás lekérdezéséhez")
     check("an unrelated prompt drops the old notes", got == [] and picker.current == [], str(titles(got)))
 
-    for value in (5, "10 NBO", None, [5, None], {"a": 1}):
+    for value in (5, "10 Webshop", None, [5, None], {"a": 1}):
         cfg = {"mode": "api", "vault_path": str(V), "vault_read_folders": value}
         try:
             block, notes = vr.block_for(cfg, "számlák iktatása")
@@ -209,7 +209,7 @@ def test_review_fixes() -> None:
             print("   ", type(exc).__name__, exc)
         check(f"a wrong folder value {value!r} does not crash and reads nothing", ok and block == "" and notes == [])
     check("a single folder name as text is not split into letters",
-          vr.folders_of({"vault_read_folders": "10 NBO"}) == [])
+          vr.folders_of({"vault_read_folders": "10 Webshop"}) == [])
 
 
 def test_speed() -> None:

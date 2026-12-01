@@ -60,8 +60,8 @@ SUPERPOWERS = ("brainstorming", "diagnosing-superpowers", "dispatching-parallel-
                "subagent-driven-development", "systematic-debugging", "test-driven-development",
                "using-git-worktrees", "using-superpowers", "verification-before-completion",
                "writing-plans", "writing-skills")
-SYNCED = ("ax2009-po-rogzites", "built-in-browser", "chrome-browser", "computer-use", "deep-research", "docs",
-          "docx", "google-workspace", "grill-me", "import-memory", "morning", "nbo-automation",
+SYNCED = ("built-in-browser", "chrome-browser", "computer-use", "deep-research", "docs",
+          "docx", "google-workspace", "grill-me", "import-memory", "morning",
           "obsidian-export", "pdf", "pptx", "skill-creator", "xlsx")
 BUILTIN_CMDS = ("code-review", "simplify", "security-review", "init", "loop", "schedule", "claude-api", "run",
                 "fewer-permission-prompts", "update-config")
@@ -144,6 +144,8 @@ def test_default_note_complete() -> None:
     check("synced skills on both surfaces",
           all(notes[f"anthropic-skills:{s}"].surfaces == frozenset({"claude-code", "claude-ai"})
               for s in SYNCED if f"anthropic-skills:{s}" in notes))
+    check("no company-specific skills in the default note",
+          not any(i in notes for i in ("anthropic-skills:nbo-automation", "anthropic-skills:ax2009-po-rogzites")))
     check("built-ins are marked", all(notes[i].builtin for i in BUILTIN_CMDS + BUILTIN_AGENTS if i in notes))
     check("built-in agents have type agent", all(notes[i].kind == "agent" for i in BUILTIN_AGENTS if i in notes))
     check("built-in commands have type command", all(notes[i].kind == "command" for i in BUILTIN_CMDS if i in notes))

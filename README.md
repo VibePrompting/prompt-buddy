@@ -436,7 +436,7 @@ prints the time of every input search as a `[find]` line.
 | `usage.py` | cost log |
 | `config.py`, `i18n.py`, `lang.py`, `theme.py` | settings, UI strings, language detection, themes |
 | `tests/` | standalone test scripts |
-| `docs/` | installation guide (English and Hungarian PDF) |
+| `docs/` | installation guide (English and Hungarian PDF); `make_guides.py` rebuilds both from its text |
 | `research_notes/` | background research for the prediction engine |
 
 ## License
