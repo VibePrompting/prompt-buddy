@@ -16,7 +16,14 @@ from pathlib import Path
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import tempfile  # noqa: E402
+
 import config  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="pb_ghost_"))
+config.CFG_DIR = TMP / "cfg"
+config.CFG_PATH = config.CFG_DIR / "config.json"
+
 import ghost  # noqa: E402
 import theme  # noqa: E402
 
@@ -195,6 +202,79 @@ def test_paint() -> None:
         check(f"{name} draws something", drawn)
 
 
+def press(w, x: float, y: float) -> None:
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+    pos = QPointF(x, y)
+    QApplication.sendEvent(w, QMouseEvent(QEvent.MouseButtonPress, pos, w.mapToGlobal(pos),
+                                          Qt.LeftButton, Qt.LeftButton, Qt.NoModifier))
+
+
+def test_window() -> None:
+    from PySide6.QtGui import QGuiApplication
+    import app
+    import i18n
+    print("The ghost window")
+    clicks: list[int] = []
+    cfg = {**config.DEFAULTS, "ghost_size": "m", "ghost_color": "sky"}
+    b = app.Bubble(lambda: clicks.append(1), cfg)
+    check("medium size: 24 px wide", abs(b.ghost_rect().width() - 24) < 0.01, str(b.ghost_rect().width()))
+    b.set_anchor(100, 500, 300, False)
+    g = b.ghost_global_rect()
+    cell = 24 / 12
+    check("closed: on the box's top-left, 10 px in", abs(g.left() - 110) < 0.6, str(g.left()))
+    check("closed: its bottom one cell into the box's top edge", abs(g.bottom() - (300 + cell)) < 0.6,
+          str(g.bottom()))
+    check("not open", b._open is False)
+    press(b, 1, 1)
+    check("click_outside_ghost_ignored", not clicks)
+    c = b.ghost_rect().center()
+    press(b, c.x(), c.y())
+    check("a click on the ghost opens", clicks == [1])
+    check("own colour", b.current_colors()[0].name() == "#8db1ff", b.current_colors()[0].name())
+    b.set_score(20)
+    b._fade_step(1.0)
+    check("a weak score: red", b._state == "low" and b.current_colors()[0].name() == "#ff6b6b",
+          b.current_colors()[0].name())
+    check("entering red: freak out", b._brain.action == "freak")
+    b.set_score(85)
+    b._fade_step(1.0)
+    check("a strong score: green", b.current_colors()[0].name() == "#5fd38d")
+    b.set_score(-1)
+    b._fade_step(1.0)
+    check("no score: own colour again", b.current_colors()[0].name() == "#8db1ff")
+    off = app.Bubble(lambda: None, {**cfg, "ghost_score_color": False})
+    off.set_score(20)
+    off._fade_step(1.0)
+    check("score colour off: keeps its colour", off.current_colors()[0].name() == "#8db1ff")
+    b.set_anchor(100, 500, 5, False)
+    avail = (QGuiApplication.screenAt(b.geometry().center()) or QGuiApplication.primaryScreen()).availableGeometry()
+    check("anchor_clamped_to_screen", b.y() >= avail.top(), f"{b.y()} < {avail.top()}")
+    b.set_anchor(80, 480, 200, True)
+    check("open: marked open", b._open is True)
+    b._jump_done()
+    g = b.ghost_global_rect()
+    check("open: on the card's corner", abs(g.left() - 90) < 0.6 and abs(g.bottom() - (200 + cell)) < 0.6,
+          f"{g.left()} {g.bottom()}")
+    b.apply_settings({**cfg, "ghost_size": "l", "ghost_corner": "right"})
+    check("new size applied", abs(b.ghost_rect().width() - 30) < 0.01)
+    b.set_anchor(80, 480, 200, True)
+    b._jump_done()
+    check("right corner", abs(b.ghost_global_rect().right() - (480 - 10)) < 0.6,
+          str(b.ghost_global_rect().right()))
+    b.set_suggest(True)
+    check("dot on: its tooltip", b.toolTip() == i18n.t("bubble_suggest"))
+    b.set_suggest(False)
+    check("dot off: the plain tooltip", b.toolTip() == "Prompt Buddy")
+    plain = app.Bubble(lambda: None)
+    check("works without a config (defaults)", abs(plain.ghost_rect().width() - 17.4) < 0.01)
+    b.show()
+    b.grab()                                         # paints without an error
+    check("painted", True)
+    b.hide()
+
+
 def main() -> int:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
@@ -205,6 +285,7 @@ def main() -> int:
     test_colors()
     test_poses()
     test_brain()
+    test_window()
     print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))
     return 0 if not FAILS else 1
 

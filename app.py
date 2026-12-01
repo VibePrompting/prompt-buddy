@@ -17,10 +17,10 @@ from collections import OrderedDict
 # uiautomation already sets the DPI mode; Qt's own attempt is just noise
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
-from PySide6.QtCore import (QEvent, QLockFile, QPoint, QRect, QRectF, Qt, QThread, QTimer,
-                            QUrl, QVariantAnimation, Signal)
+from PySide6.QtCore import (QElapsedTimer, QEvent, QLockFile, QPoint, QPointF, QRect, QRectF, Qt,
+                            QThread, QTimer, QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QPainter,
-                           QPixmap, QTextCharFormat, QTextCursor)
+                           QPixmap, QRadialGradient, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton,
@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QF
 import analyzer
 import completer
 import config
+import ghost
 import guide
 import history
 import i18n
@@ -266,7 +267,14 @@ class Worker(QThread):
 
 
 class Bubble(QWidget):
-    def __init__(self, on_click) -> None:
+    """The ghost: sits on the input box's top edge (on the card's while the panel is open), opens
+    the panel on a click, walks now and then, and shows the score with its colour (see ghost.py)."""
+
+    JUMP_MS = 480           # the arc between the input box and the card
+    FADE_MS = 500           # the score colour's change
+    TICK_MS = 33
+
+    def __init__(self, on_click, cfg: dict | None = None) -> None:
         super().__init__()
         self._on_click = on_click
         self._hover = False
@@ -274,36 +282,171 @@ class Bubble(QWidget):
                             | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setFixedSize(ORB, ORB)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Prompt Buddy")
-        self._tick = 0
         self._pending = False
         self._suggest = False
-        self._anim = QTimer(self)
-        self._anim.timeout.connect(self._step)
-        self._anim.start(80)
-        self._hop_y = 0.0
-        self._hop = QVariantAnimation(self)
-        self._hop.setDuration(HOP_MS)
-        self._hop.setStartValue(0.0)
-        self._hop.setEndValue(1.0)
-        self._hop.valueChanged.connect(self._hop_step)
+        self._open = False
+        self._state = "own"                     # score colour: "low" / "own" / "high"
+        self._score = -1
+        self._anchor: tuple[float, float, float] | None = None
+        self._jump: tuple[float, float, float] | None = None   # (from x, from y, start ms)
+        self._clock = QElapsedTimer()
+        self._clock.start()
+        self._s = ghost.settings_of(cfg or {})
+        self._brain = ghost.Brain(self._motion(), self._s["corner"])
+        self._colors = self._target_colors()
+        self._from_colors = self._colors
+        self._fade = QVariantAnimation(self)
+        self._fade.setDuration(self.FADE_MS)
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.valueChanged.connect(self._fade_step)
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._advance)
+        self._apply_size()
+
+    # -- settings and geometry --------------------------------------------------
+    def _now(self) -> float:
+        return float(self._clock.elapsed())
+
+    def _motion(self) -> str:
+        return "off" if reduced_motion() else self._s["motion"]
+
+    def _apply_size(self) -> None:
+        self._w = ghost.SIZES[self._s["size"]]
+        self._cell = self._w / ghost.COLS
+        self._h = self._cell * ghost.ROWS
+        self.setFixedSize(math.ceil(self._w * 2.8), math.ceil(self._h * 2.6))
+        self._gx = 0.6 * self._w                       # the ghost's resting place in the window
+        self._gy = self.height() - self._h - 2
+
+    def apply_settings(self, cfg: dict) -> None:
+        """The ghost settings changed (Settings saved)."""
+        self._s = ghost.settings_of(cfg)
+        self._brain.configure(self._motion(), self._s["corner"])
+        self._brain.x = None                           # back to its corner
+        self._apply_size()
+        self._recolor(react=False)
+        self._advance()
+
+    def ghost_rect(self) -> QRectF:
+        """The ghost's pixels in window coordinates (only these take a click)."""
+        return QRectF(self._gx, self._gy, self._w, self._h)
+
+    def ghost_global_rect(self) -> QRectF:
+        return self.ghost_rect().translated(self.x(), self.y())
+
+    def set_anchor(self, left: float, right: float, top: float, open_: bool) -> None:
+        """The edge it sits on (logical px): the input box, or the card while the panel is open.
+        A change between the two is a jump; a moved window just moves it."""
+        if open_ != self._open:
+            if self._anchor is not None:
+                g = self.ghost_global_rect()
+                self._jump = (g.left(), g.top(), self._now())
+            self._open = open_
+            self._brain.x = None
+            self._brain.touch(self._now())
+        self._anchor = (left, right, top)
+        self._advance()
+
+    def _jump_done(self) -> None:
+        self._jump = None
+        self._advance()
+
+    def _target_pos(self) -> tuple[float, float]:
+        """Where the ghost's top-left should be now (global, logical px)."""
+        left, _right, top = self._anchor
+        return left + (self._brain.x or 0.0), top + self._cell - self._h
+
+    def _advance(self) -> None:
+        """One step of the clock: the brain, the jump, the window's position, a repaint."""
+        if self._anchor is None:
+            return
+        now = self._now()
+        left, right, _top = self._anchor
+        changed = self._brain.tick(now, right - left, self._w, self._open)
+        x, y = self._target_pos()
+        if self._jump:
+            fx, fy, start = self._jump
+            t = 1.0 if self._motion() == "off" else min(1.0, (now - start) / self.JUMP_MS)
+            e = 2 * t * t if t < 0.5 else 1 - (-2 * t + 2) ** 2 / 2
+            x, y = fx + (x - fx) * e, fy + (y - fy) * e - 30 * math.sin(math.pi * t)
+            if t >= 1.0:
+                self._jump = None
+        wx, wy = round(x - self._gx), round(y - self._gy)
+        screen = QGuiApplication.screenAt(QPoint(wx, wy + self.height())) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            wy = max(wy, screen.availableGeometry().top())
+        if (wx, wy) != (self.x(), self.y()):
+            self.move(wx, wy)
+        if changed or self._jump or self._brain.action or self._brain.thinking or self._brain.sleeping \
+                or self._s["motion"] != "off":
+            self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._timer.start(self.TICK_MS)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._timer.stop()
+
+    # -- colour -----------------------------------------------------------------
+    def _target_colors(self) -> tuple:
+        return ghost.colors_for(self._s["color"], self._state, theme.current(), self._hover)
+
+    def current_colors(self) -> tuple:
+        return self._colors
+
+    def _fade_step(self, v: float) -> None:
+        a, b = self._from_colors, self._target_colors()
+        mix = [QColor.fromRgbF(*(ca + (cb - ca) * v for ca, cb in zip(x.getRgbF(), y.getRgbF())))
+               for x, y in zip(a[:3], b[:3])]
+        self._colors = (*mix, b[3])
+        self.update()
+
+    def _recolor(self, react: bool) -> None:
+        prev = self._state
+        self._state = ghost.score_state(self._score) if self._s["score_color"] else "own"
+        self._from_colors = self._colors
+        self._fade.stop()
+        if self._motion() == "off":
+            self._fade_step(1.0)
+        else:
+            self._fade.start()
+        if react and self._state != prev:
+            if self._state == "low":
+                self.react("freak")
+            elif self._state == "high":
+                self.react("hop")
+
+    def set_score(self, value: int) -> None:
+        """The panel's current score (-1: none). Red below 40, green from 70, else its own colour."""
+        self._score = value
+        self._recolor(react=True)
+
+    def apply_theme(self) -> None:
+        """The theme changed: the "theme" colour follows it."""
+        self._from_colors = self._colors
+        self._fade_step(1.0)
+
+    # -- moves --------------------------------------------------------------------
+    def react(self, name: str) -> None:
+        self._brain.react(name, self._now())
+        self.update()
+
+    def set_thinking(self, on: bool) -> None:
+        self._brain.set_thinking(on)
+        self.update()
+
+    def touch(self) -> None:
+        self._brain.touch(self._now())
 
     def hop(self) -> None:
         """A short hop: the score improved, or a suggestion was accepted."""
-        if self.isVisible() and not reduced_motion():
-            self._hop.stop()
-            self._hop.start()
-
-    def _hop_step(self, v: float) -> None:
-        self._hop_y = -6 * math.sin(math.pi * v)
-        self.update()
-
-    def _step(self) -> None:
         if self.isVisible():
-            self._tick += 1
-            self.update()
+            self.react("hop")
 
     def set_pending(self, pending: bool) -> None:
         """Small dot: the previous sent prompt is waiting for feedback."""
@@ -321,31 +464,80 @@ class Bubble(QWidget):
         self.update()
 
     def paintEvent(self, _event) -> None:
-        bob = 1.5 * math.sin(self._tick / 6) + self._hop_y   # slow floating + hop
-        phase = (self._tick // 5) % 2                 # waving skirt
         p = QPainter(self)
-        paint_ghost(p, QRectF(self.rect()), self._hover, phase, bob)
+        paint_ghost_window(p, self._brain, self._colors, self._gx, self._gy, self._w, self._h,
+                           self._now(), self._motion())
+        d = self._w * 0.3                              # the two dots at the ghost's top corners
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
         if self._pending:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(Qt.NoPen)
             p.setBrush(QColor(AMBER))
-            p.drawEllipse(QRectF(ORB - 17, 9, 8, 8))
+            p.drawEllipse(QRectF(self._gx + self._w - d * 0.6, self._gy - d * 0.4, d, d))
         if self._suggest:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(Qt.NoPen)
             p.setBrush(QColor(SUGGEST_DOT))
-            p.drawEllipse(QRectF(9, 9, 8, 8))
+            p.drawEllipse(QRectF(self._gx - d * 0.4, self._gy - d * 0.4, d, d))
 
     def enterEvent(self, _event) -> None:
         self._hover = True
-        self.update()
+        self.touch()
+        self._from_colors = self._colors
+        self._fade_step(1.0)
 
     def leaveEvent(self, _event) -> None:
         self._hover = False
-        self.update()
+        self._from_colors = self._colors
+        self._fade_step(1.0)
 
-    def mousePressEvent(self, _event) -> None:
+    def mousePressEvent(self, event) -> None:
+        if not self.ghost_rect().adjusted(-2, -2, 2, 2).contains(event.position()):
+            event.ignore()                             # the empty part of the window is not the ghost
+            return
+        self.touch()
         self._on_click()
+
+
+def paint_ghost_window(p: QPainter, brain: ghost.Brain, colors: tuple, gx: float, gy: float,
+                       w: float, h: float, now: float, motion: str) -> None:
+    """The ghost at its resting place (gx, gy) with its current move, bob and overlays; shared by
+    the ghost window and the Settings preview."""
+    cell = w / ghost.COLS
+    if colors[3]:                                      # "night": a soft light around it
+        halo = QRadialGradient(QPointF(gx + w / 2, gy + h / 2), w)
+        c = QColor(188, 210, 255, 110)
+        halo.setColorAt(0.3, c)
+        c.setAlpha(0)
+        halo.setColorAt(1.0, c)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QPointF(gx + w / 2, gy + h / 2), w, w)
+    dx = dy = rot = 0.0
+    sx = sy = 1.0
+    ox, oy = 0.5, 1.0
+    if brain.action:
+        dx, dy, rot, sx, sy = ghost.pose(brain.action, brain.action_progress(now))
+        ox, oy = ghost.ORIGIN[brain.action]
+    elif brain.sleeping and motion != "off":
+        breathe = 0.05 * math.sin(now / 2600 * 2 * math.pi)
+        sx, sy = 1 + breathe, 1 - breathe
+    elif motion != "off":
+        dy = -0.06 * (0.5 - 0.5 * math.cos(now / 2200 * 2 * math.pi))
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing, bool(rot))     # crisp pixels unless it is turning
+    p.translate(gx + w * ox + dx * w, gy + h * oy + dy * h)
+    p.rotate(rot)
+    p.scale(sx * brain.face_dir, sy)
+    p.translate(-w * ox, -h * oy)
+    ghost.paint_ghost_px(p, 0, 0, cell, brain.frame, brain.face, colors)
+    p.restore()
+    p.setRenderHint(QPainter.Antialiasing, False)
+    if brain.thinking:
+        phase = 0.5 if motion == "off" else (now % 1500) / 1500
+        ghost.paint_cloud(p, gx + 0.62 * w, gy + 0.14 * h - 9 * cell, cell, phase)
+    if brain.sleeping:
+        ghost.paint_zzz(p, gx + 0.68 * w, gy + 0.22 * h, cell, (now % 2400) / 2400)
+    if brain.action == "freak":
+        ghost.paint_bang(p, gx + w / 2 - 2.5 * cell + dx * w, gy - 6 * cell + dy * h, cell)
 
 
 class SettingsDialog(QDialog):
