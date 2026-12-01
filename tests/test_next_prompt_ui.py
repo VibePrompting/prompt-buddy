@@ -172,6 +172,57 @@ def test_bubble(app, pb) -> None:
     check("dot off: the plain tooltip", b.toolTip() == "Prompt Buddy")
 
 
+def test_ghost_anchor(app, pb) -> None:
+    print("The ghost on the input box and on the card")
+    import tracker
+    ctrl = pb.Controller(tracker.ClaudeTracker(os.getpid()), new_cfg(edge_glow=False))
+    real = pb.project_input
+    pb.project_input = lambda st, win: (100, 600, 700, 660)
+    try:
+        ctrl.state = tracker.State(visible=True)
+        ctrl.apply()
+        check("closed: the ghost sits on the input box", ctrl.bubble._open is False
+              and ctrl.bubble._anchor == (100, 700, 600), str(ctrl.bubble._anchor))
+        ctrl.toggle_panel()
+        wait(app, 100)
+        check("open: on the card", ctrl.bubble._open is True
+              and ctrl.bubble._anchor == ctrl.panel.card_anchor(),
+              f"{ctrl.bubble._anchor} {ctrl.panel.card_anchor()}")
+        check("the ghost is above the panel", ctrl.bubble.isVisible())
+        ctrl.panel.score_value.emit(20)
+        check("a weak score turns the ghost red", ctrl.bubble._state == "low")
+        ctrl.panel.thinking.emit(True)
+        check("scoring: the ghost thinks", ctrl.bubble._brain.thinking)
+        ctrl.panel.thinking.emit(False)
+        ctrl.panel.score_value.emit(85)
+        ctrl.bubble._brain.action = None
+        ctrl.panel.sent.emit("a strong prompt")
+        check("sent with a green score: flip", ctrl.bubble._brain.action == "flip")
+        ctrl.on_delivered(True, "")
+        ctrl.panel.hide()                    # what the panel itself does after a delivery
+        wait(app, 100)
+        check("ghost_returns_after_delivery", ctrl.bubble._open is False
+              and ctrl.bubble._anchor == (100, 700, 600), str(ctrl.bubble._anchor))
+        ctrl.toggle_panel()
+        wait(app, 100)
+        ctrl.bubble._brain.action = None
+        ctrl.panel.edit.clear()
+        fired: list[int] = []
+        ctrl.panel.empty_submit.connect(lambda: fired.append(1))
+        ctrl.panel._submit(send=True)
+        wait(app, 100)
+        check("Ctrl+Enter on an empty box: the signal and a freak-out",
+              fired == [1] and ctrl.bubble._brain.action == "freak", str(ctrl.bubble._brain.action))
+        check("…and the ghost goes back to the box", ctrl.bubble._open is False)
+        ctrl.cfg["ghost_color"] = "rose"
+        ctrl._settings_saved()
+        check("saved settings reach the ghost", ctrl.bubble._s["color"] == "rose")
+    finally:
+        pb.project_input = real
+        ctrl.panel.hide()
+        ctrl.bubble.hide()
+
+
 def test_controller(app, pb) -> None:
     print("The Controller")
     import tracker
@@ -327,6 +378,7 @@ def main() -> int:
     test_accept(app, pb)
     test_bubble(app, pb)
     test_controller(app, pb)
+    test_ghost_anchor(app, pb)
     test_restore(app, pb)
     test_learning()
     print("\n" + ("ALL OK" if not FAILS else f"{len(FAILS)} FAILED: {FAILS}"))

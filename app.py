@@ -60,12 +60,9 @@ from tracker import ClaudeTracker, State, assistant_of, frame_rect, project_inpu
 from winevents import WindowWatcher
 from winutil import reduced_motion
 
-ORB = 52            # size of the orb widget (the orb + its glow)
-GAP = 6             # distance from the input box
 PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
 SUGG_KEPT_MAX = 8   # windows whose last next-prompt suggestions are kept
-HOP_MS = 320         # the ghost hops on a better score and on an accepted suggestion
 RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # colours of the native settings window and of the dot
 SUGGEST_DOT = "#7cb8ff"     # the ghost's second dot: next-prompt suggestions are ready
 
@@ -409,6 +406,8 @@ class Bubble(QWidget):
     def _recolor(self, react: bool) -> None:
         prev = self._state
         self._state = ghost.score_state(self._score) if self._s["score_color"] else "own"
+        if react and self._state == prev:
+            return                                     # the same score shown again: nothing to do
         self._from_colors = self._colors
         self._fade.stop()
         if self._motion() == "off":
@@ -1160,6 +1159,10 @@ class InputPanel(QWidget):
     level_changed = Signal(float)   # brightness from the score (0–1) for the edge glow
     cheer = Signal()                # the score improved or a suggestion was accepted: the ghost hops
     sent = Signal(str)              # a prompt was sent (next-prompt suggestions: not an answer yet)
+    score_value = Signal(int)       # the score shown (-1: none): the ghost's colour follows it
+    thinking = Signal(bool)         # a scoring call is running: the ghost's thought cloud
+    empty_submit = Signal()         # Ctrl+Enter / Esc on an empty box: the ghost freaks out
+    visible_changed = Signal(bool)  # the panel was shown or hidden: the ghost moves box ↔ card
     settings_saved = Signal()       # the ⚙ window closed (next-prompt suggestions: switch, key)
 
     def __init__(self, deliver, cfg: dict) -> None:
@@ -1172,6 +1175,7 @@ class InputPanel(QWidget):
         self._pending: dict | None = None       # sent session waiting for feedback
         self._seq = 0
         self._workers: set[Worker] = set()
+        self._scoring = 0                      # scoring calls in flight (the ghost's thought cloud)
         self._suppress = False
         # question state: {"id","question","options","multi","why","sel","own","mindegy"}
         self._qs: list[dict] = []
@@ -1563,6 +1567,20 @@ class InputPanel(QWidget):
         super().resizeEvent(event)
         self._place_perch()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.visible_changed.emit(True)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.visible_changed.emit(False)
+
+    def card_anchor(self) -> tuple[float, float, float]:
+        """The edge the ghost sits on while the panel is open (global, logical px): the card's top,
+        with the ghost 16 px in from its left (where the Talking ghost's perch was)."""
+        tl = self.card.mapToGlobal(QPoint(0, 0))
+        return (tl.x() + 16 - ghost.INSET, tl.x() + self.card.width() - 16 + ghost.INSET, tl.y())
+
     def _place_perch(self) -> None:
         card = self.card.geometry()
         self.perch.move(card.left() + 16, card.top() - PERCH_SIZE + 3)
@@ -1630,9 +1648,10 @@ class InputPanel(QWidget):
         # position of the header: above the text, below it for the Talking ghost
         self.card_lay.removeWidget(self.head)
         self.card_lay.insertWidget(1 if g and g["head_below"] else 0, self.head)
-        self.head_mark.setVisible(bool(g) and not g["speech"])
+        # the ghost window sits on the card now (Bubble): no ghost inside the card
+        self.head_mark.setVisible(False)
         speech = bool(g) and g["speech"]
-        self.perch.setVisible(speech)
+        self.perch.setVisible(False)
         (self.speech.lay if speech else self.inset_lay).addWidget(self.guide)
         self.guide.setMinimumHeight(g["guide_min"] if g else 0)
         self.outer.setContentsMargins(PANEL_PAD, PERCH_TOP if speech else PANEL_PAD,
@@ -1776,6 +1795,7 @@ class InputPanel(QWidget):
             self._flush_answers()     # an answer not yet turned into a sentence must not be lost either
         text = (text if text is not None else self.edit.toPlainText()).strip()
         if not text:
+            self.empty_submit.emit()
             self.hide()
             return
         self.timer.stop()
@@ -1923,9 +1943,11 @@ class InputPanel(QWidget):
         """Big score and per-dimension bars; with `after`, also the before → after change."""
         shown = after or before
         if not shown:
+            self.score_value.emit(-1)
             self.score_view.clear()
             self._relayout()
             return
+        self.score_value.emit(int(shown.get("score", -1)))
         rows = []
         for dim in analyzer.DIMS:
             if dim not in shown["scores"]:
@@ -2022,6 +2044,10 @@ class InputPanel(QWidget):
 
     def _finish(self, w: Worker, seq: int, res, err: str, slot) -> None:
         self._workers.discard(w)
+        if slot == self._scores_done:          # a scoring call ended, used or dropped as stale
+            self._scoring = max(0, self._scoring - 1)
+            if not self._scoring:
+                self.thinking.emit(False)
         if seq == self._seq:
             slot(res, err)
 
@@ -2035,6 +2061,8 @@ class InputPanel(QWidget):
         self._score_ms = None
         mode, path, language = self._mode_text(), cfg["vault_path"], self._lang
         self._seq += 1
+        self._scoring += 1
+        self.thinking.emit(True)
         self._run(lambda: analyzer.score(text, cfg, mode, vault.load_bank(path), language),
                   self._scores_done, new_seq=False)
 
@@ -3296,7 +3324,8 @@ class Controller:
     def __init__(self, tracker: ClaudeTracker, cfg: dict) -> None:
         self.tracker, self.cfg = tracker, cfg
         self.panel = InputPanel(tracker.deliver, cfg)
-        self.bubble = Bubble(self.toggle_panel)
+        self.bubble = Bubble(self.toggle_panel, cfg)
+        self._hiding = False                    # _hide_all: the panel hides but stays wanted
         self.glow = EdgeGlow()
         self.toast = Toast()
         self.panel_wanted = False
@@ -3313,6 +3342,12 @@ class Controller:
         self.panel.language_changed.connect(lambda: self.bubble.set_pending(self.bubble._pending))
         self.panel.level_changed.connect(self.glow.set_level)
         self.panel.cheer.connect(self.bubble.hop)
+        self.panel.score_value.connect(self.bubble.set_score)
+        self.panel.thinking.connect(self.bubble.set_thinking)
+        self.panel.empty_submit.connect(lambda: self.bubble.react("freak"))
+        self.panel.visible_changed.connect(self._panel_visible)
+        self.panel.edit.textChanged.connect(self.bubble.touch)
+        self.panel.sent.connect(self._sent)
         self.panel.theme_changed.connect(self._theme_changed)
         try:
             self.panel.set_pending(journal.pending_feedback())
@@ -3334,8 +3369,19 @@ class Controller:
         self.panel.settings_saved.connect(self._settings_saved)
         tracker.set_reading(nextprompt.enabled(cfg))
 
+    def _panel_visible(self, visible: bool) -> None:
+        """The panel hid itself (sent, Esc, empty box): it is no longer wanted, and the ghost goes
+        back to the input box. Hidden by _hide_all (the app in the background), it stays wanted."""
+        if not visible and not self._hiding:
+            self.panel_wanted = False
+        QTimer.singleShot(0, self.apply)
+
+    def _sent(self, _text: str) -> None:
+        if self.bubble._score >= 70:
+            self.bubble.react("flip")
+
     def _theme_changed(self) -> None:
-        self.bubble.update()
+        self.bubble.apply_theme()
         self.glow.update()
         self.toast.apply_theme()
 
@@ -3397,6 +3443,7 @@ class Controller:
     def _settings_saved(self) -> None:
         """A new key or switch: suggestions may run again (a fatal error paused them)."""
         self.answers.resume()
+        self.bubble.apply_settings(self.cfg)
         on = nextprompt.enabled(self.cfg)
         self.tracker.set_reading(on)
         if not on:
@@ -3426,7 +3473,11 @@ class Controller:
 
     def _hide_all(self) -> None:
         self.bubble.hide()
-        self.panel.hide()
+        self._hiding = True
+        try:
+            self.panel.hide()
+        finally:
+            self._hiding = False
         self.glow.hide()
 
     def apply(self) -> None:
@@ -3444,10 +3495,6 @@ class Controller:
         left, top, right, bottom = inp
         lx, ly = to_logical(left, top)
         rx, by = to_logical(right, bottom)
-        # orb: right of the box, vertically centred (the orb's glow is ~8 px)
-        self.bubble.move(int(rx) + GAP - 8, int((ly + by) / 2 - ORB / 2))
-        if not self.bubble.isVisible():
-            fade_in(self.bubble)
         if self.cfg.get("edge_glow", True):
             # around the visible frame (GetWindowRect includes the invisible border too)
             fr = frame_rect(st.hwnd) or win
@@ -3469,6 +3516,14 @@ class Controller:
                 self.panel.open()
         else:
             self.panel.hide()
+        # the ghost: on the card while the panel is open, else on the input box's top edge
+        if self.panel.isVisible():
+            self.bubble.set_anchor(*self.panel.card_anchor(), True)
+        else:
+            self.bubble.set_anchor(lx, rx, ly, False)
+        if not self.bubble.isVisible():
+            fade_in(self.bubble)
+        self.bubble.raise_()
 
 
 def make_tray(app: QApplication, controller: Controller) -> QSystemTrayIcon:
