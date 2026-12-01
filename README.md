@@ -14,6 +14,10 @@ Prompt Buddy does **not** modify the Claude or ChatGPT apps. It places its own t
 over the app's input box and pastes the finished prompt from there.
 
 > **Status:** personal project under active development. Tested on Windows with Python 3.14 only.
+> Changes per version: [CHANGELOG.md](CHANGELOG.md). Security issues: [SECURITY.md](SECURITY.md).
+
+> **Independent project.** Prompt Buddy is not affiliated with, endorsed by or sponsored by Anthropic or
+> OpenAI. Claude is a trademark of Anthropic; ChatGPT is a trademark of OpenAI.
 
 ---
 
