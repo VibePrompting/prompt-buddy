@@ -43,6 +43,11 @@ DEFAULTS = {
     "vault_read_folders": [],            # top-level vault folders Prompt Buddy may read for context
     "vault_finder": "local",             # finding notes: "local" search only, or "ai" when it is unsure
     "suggest_model": "claude-haiku-5-5",  # the model of the next-prompt suggestions
+    "ghost_color": "theme",              # the ghost's colour: "theme" or an id from ghost.COLOR_IDS
+    "ghost_size": "s",                   # "s" (the small ghost) | "m" | "l"
+    "ghost_motion": "lively",            # "lively" (walks and reacts) | "calm" (reacts only) | "off"
+    "ghost_score_color": True,           # red for a weak prompt, green for a strong one
+    "ghost_corner": "left",              # the input box's corner it starts from: "left" | "right"
 }
 
 # the task models; the provider of a call follows from the model id (providers.for_model)
