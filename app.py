@@ -17,11 +17,11 @@ from collections import OrderedDict
 # uiautomation already sets the DPI mode; Qt's own attempt is just noise
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
-from PySide6.QtCore import (QElapsedTimer, QEvent, QLockFile, QPoint, QPointF, QRect, QRectF, Qt,
+from PySide6.QtCore import (QElapsedTimer, QEvent, QLockFile, QPoint, QRect, QRectF, Qt,
                             QThread, QTimer, QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QPainter,
-                           QPixmap, QRadialGradient, QTextCharFormat, QTextCursor)
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QFrame,
+                           QPixmap, QTextCharFormat, QTextCursor)
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton,
                                QScrollArea, QStackedWidget, QSystemTrayIcon, QTextBrowser,
@@ -53,6 +53,7 @@ import vault
 import vault_reader
 from flowlayout import FlowLayout
 from glass import CardFrame, EdgeGlow, GhostMark, Toast, fade_in, glow_effect, paint_ghost
+from ghostpreview import GhostPreview
 from guidecard import GuideBar, ScoreChip, SpeechBubble
 from i18n import t
 from scoreview import ScoreView
@@ -464,7 +465,7 @@ class Bubble(QWidget):
 
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
-        paint_ghost_window(p, self._brain, self._colors, self._gx, self._gy, self._w, self._h,
+        ghost.paint_ghost_window(p, self._brain, self._colors, self._gx, self._gy, self._w, self._h,
                            self._now(), self._motion())
         d = self._w * 0.3                              # the two dots at the ghost's top corners
         p.setRenderHint(QPainter.Antialiasing)
@@ -495,53 +496,10 @@ class Bubble(QWidget):
         self._on_click()
 
 
-def paint_ghost_window(p: QPainter, brain: ghost.Brain, colors: tuple, gx: float, gy: float,
-                       w: float, h: float, now: float, motion: str) -> None:
-    """The ghost at its resting place (gx, gy) with its current move, bob and overlays; shared by
-    the ghost window and the Settings preview."""
-    cell = w / ghost.COLS
-    if colors[3]:                                      # "night": a soft light around it
-        halo = QRadialGradient(QPointF(gx + w / 2, gy + h / 2), w)
-        c = QColor(188, 210, 255, 110)
-        halo.setColorAt(0.3, c)
-        c.setAlpha(0)
-        halo.setColorAt(1.0, c)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        p.setBrush(halo)
-        p.drawEllipse(QPointF(gx + w / 2, gy + h / 2), w, w)
-    dx = dy = rot = 0.0
-    sx = sy = 1.0
-    ox, oy = 0.5, 1.0
-    if brain.action:
-        dx, dy, rot, sx, sy = ghost.pose(brain.action, brain.action_progress(now))
-        ox, oy = ghost.ORIGIN[brain.action]
-    elif brain.sleeping and motion != "off":
-        breathe = 0.05 * math.sin(now / 2600 * 2 * math.pi)
-        sx, sy = 1 + breathe, 1 - breathe
-    elif motion != "off":
-        dy = -0.06 * (0.5 - 0.5 * math.cos(now / 2200 * 2 * math.pi))
-    p.save()
-    p.setRenderHint(QPainter.Antialiasing, bool(rot))     # crisp pixels unless it is turning
-    p.translate(gx + w * ox + dx * w, gy + h * oy + dy * h)
-    p.rotate(rot)
-    p.scale(sx * brain.face_dir, sy)
-    p.translate(-w * ox, -h * oy)
-    ghost.paint_ghost_px(p, 0, 0, cell, brain.frame, brain.face, colors)
-    p.restore()
-    p.setRenderHint(QPainter.Antialiasing, False)
-    if brain.thinking:
-        phase = 0.5 if motion == "off" else (now % 1500) / 1500
-        ghost.paint_cloud(p, gx + 0.62 * w, gy + 0.14 * h - 9 * cell, cell, phase)
-    if brain.sleeping:
-        ghost.paint_zzz(p, gx + 0.68 * w, gy + 0.22 * h, cell, (now % 2400) / 2400)
-    if brain.action == "freak":
-        ghost.paint_bang(p, gx + w / 2 - 2.5 * cell + dx * w, gy - 6 * cell + dy * h, cell)
-
 
 class SettingsDialog(QDialog):
     """Categories in a sidebar, one page each (like the Claude and ChatGPT settings), one Save."""
-    PAGES = ("general", "ai", "writing", "vault", "usage")   # stable ids, in sidebar order
+    PAGES = ("general", "ghost", "ai", "writing", "vault", "usage")   # stable ids, in sidebar order
     _last_page = "general"                                    # the last page shown in this app run
 
     def __init__(self, cfg: dict, on_theme=None, on_dark=None) -> None:
@@ -675,8 +633,8 @@ class SettingsDialog(QDialog):
         buttons = QHBoxLayout()
         right.addLayout(buttons)
         buttons.addStretch(1)
-        build ={"general": self._page_general, "ai": self._page_ai, "writing": self._page_writing,
-                 "vault": self._page_vault, "usage": self._page_usage}
+        build ={"general": self._page_general, "ghost": self._page_ghost, "ai": self._page_ai,
+                 "writing": self._page_writing, "vault": self._page_vault, "usage": self._page_usage}
         for pid in self.PAGES:
             self.nav.addItem(t("s_cat_" + pid))
             area = QScrollArea(self.pages)
@@ -725,6 +683,100 @@ class SettingsDialog(QDialog):
         form.addRow(t("s_dark"), self.dark)
         form.addRow(t("s_glow"), self.glow)
         form.addRow(t("s_bubble"), self.bubble)
+
+    def _page_ghost(self, form: QFormLayout, _col) -> None:
+        """The ghost's colour, size, motion, score colour and position, with a live preview."""
+        s = ghost.settings_of(self.cfg)
+        self.ghost_preview = GhostPreview()
+        self.ghost_preview.setToolTip(t("s_ghost_preview_tip"))
+        form.addRow(self.ghost_preview)
+        tries = QWidget(objectName="ghostTries")
+        tl = QHBoxLayout(tries)
+        tl.setContentsMargins(0, 0, 0, 0)
+        self.ghost_try: dict[str, QPushButton] = {}
+        for name in ("hop", "flip", "freak", "think", "walk"):
+            b = self.ghost_try[name] = QPushButton(t("s_ghost_try_" + name), tries)
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _c=False, n=name: self.ghost_preview.play(n))
+            tl.addWidget(b)
+        tl.addStretch(1)
+        form.addRow(tries)
+        swatches = QWidget(objectName="ghostSwatches")
+        sl = QHBoxLayout(swatches)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(6)
+        self.ghost_colors = QButtonGroup(self)
+        th = theme.current()
+        for cid in ghost.COLOR_IDS:
+            b = QToolButton(swatches, objectName="ghostSwatch")
+            b.setCheckable(True)
+            b.setFixedSize(24, 24)
+            b.setProperty("ghost_id", cid)
+            b.setToolTip(t("ghost_color_" + cid))
+            b.setAccessibleName(t("ghost_color_" + cid))
+            fill = ghost.colors_for(cid, "own", th)[0].name()
+            if cid == "theme":                         # half the theme's ghost colour, half its glow
+                glow = QColor(*th["halo"]).name()
+                fill = f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0.5 {fill}, stop:0.51 {glow})"
+            b.setStyleSheet(f"QToolButton {{ background: {fill}; border: 2px solid rgba(128,128,128,90);"
+                            f" border-radius: 12px; }} QToolButton:checked {{ border: 2px solid palette(highlight); }}")
+            b.setChecked(cid == s["color"])
+            self.ghost_colors.addButton(b)
+            sl.addWidget(b)
+        sl.addStretch(1)
+        form.addRow(t("s_ghost_color"), swatches)
+        sizes = QWidget(objectName="ghostSizes")
+        zl = QHBoxLayout(sizes)
+        zl.setContentsMargins(0, 0, 0, 0)
+        zl.setSpacing(0)
+        self.ghost_size = QButtonGroup(self)
+        for sid in ghost.SIZES:
+            b = QPushButton(t("s_size_" + sid), sizes)
+            b.setCheckable(True)
+            b.setAutoDefault(False)
+            b.setProperty("ghost_id", sid)
+            b.setChecked(sid == s["size"])
+            self.ghost_size.addButton(b)
+            zl.addWidget(b)
+        zl.addStretch(1)
+        form.addRow(t("s_ghost_size"), sizes)
+        self.ghost_motion = QComboBox()
+        for m in ghost.MOTIONS:
+            self.ghost_motion.addItem(t("s_motion_" + m), m)
+        self.ghost_motion.setCurrentIndex(self.ghost_motion.findData(s["motion"]))
+        form.addRow(t("s_ghost_motion"), self.ghost_motion)
+        self.ghost_score = QComboBox()
+        self.ghost_score.addItem(t("s_ghost_score_on"), True)
+        self.ghost_score.addItem(t("s_ghost_score_off"), False)
+        self.ghost_score.setCurrentIndex(0 if s["score_color"] else 1)
+        self.ghost_score.setToolTip(t("s_ghost_score_tip"))
+        form.addRow(t("s_ghost_score"), self.ghost_score)
+        self.ghost_corner = QComboBox()
+        for c in ghost.CORNERS:
+            self.ghost_corner.addItem(t("s_corner_" + c), c)
+        self.ghost_corner.setCurrentIndex(self.ghost_corner.findData(s["corner"]))
+        form.addRow(t("s_ghost_corner"), self.ghost_corner)
+        note = QLabel(t("s_ghost_reduced"), objectName="hint")
+        note.setWordWrap(True)
+        form.addRow(note)
+        self.ghost_colors.buttonClicked.connect(lambda _b: self._ghost_changed())
+        self.ghost_size.buttonClicked.connect(lambda _b: self._ghost_changed())
+        for box in (self.ghost_motion, self.ghost_score, self.ghost_corner):
+            box.currentIndexChanged.connect(lambda _i: self._ghost_changed())
+        self._ghost_changed()
+
+    def _ghost_choice(self) -> dict:
+        """The Ghost page's choices, in ghost.settings_of form."""
+        def pick(group: QButtonGroup) -> str:
+            b = group.checkedButton()
+            return b.property("ghost_id") if b else ""
+        return ghost.settings_of({"ghost_color": pick(self.ghost_colors), "ghost_size": pick(self.ghost_size),
+                                  "ghost_motion": self.ghost_motion.currentData(),
+                                  "ghost_score_color": self.ghost_score.currentData(),
+                                  "ghost_corner": self.ghost_corner.currentData()})
+
+    def _ghost_changed(self) -> None:
+        self.ghost_preview.set_settings(self._ghost_choice())
 
     def _page_ai(self, form: QFormLayout, col: QVBoxLayout) -> None:
         form.addRow(t("s_mode"), self.mode)
@@ -1035,6 +1087,9 @@ class SettingsDialog(QDialog):
         self.cfg["vault_log"] = self.vault_log.currentData()
         self.cfg["complete_mode"] = self.complete.currentData()
         self.cfg["suggest_bubble"] = self.bubble.currentData()
+        g = self._ghost_choice()
+        self.cfg.update({"ghost_color": g["color"], "ghost_size": g["size"], "ghost_motion": g["motion"],
+                         "ghost_score_color": g["score_color"], "ghost_corner": g["corner"]})
         self.cfg["fix_spelling"] = self.spelling.currentData()
         self.cfg["recommend_tools"] = self.recommend.currentData()
         self.cfg["next_suggest"] = self.next_suggest.currentData()

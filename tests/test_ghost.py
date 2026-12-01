@@ -275,9 +275,33 @@ def test_window() -> None:
     b.hide()
 
 
+def test_preview() -> None:
+    import ghostpreview
+    print("The Settings preview")
+    pv = ghostpreview.GhostPreview()
+    pv.set_settings(ghost.settings_of({"ghost_color": "rose", "ghost_size": "l"}))
+    check("follows the chosen settings", pv._settings["color"] == "rose" and pv._w == 30.0)
+    pv.play("flip")
+    check("a try button plays the move", pv._brain.action == "flip")
+    check("…and shows the score colour", pv._state == "high")
+    pv.play("freak")
+    check("freak out shows red", pv._state == "low" and pv._brain.action == "freak")
+    pv.set_settings(ghost.settings_of({"ghost_score_color": False}))
+    pv.play("freak")
+    check("score colour off: no red", pv._state == "own")
+    pv.play("think")
+    check("think shows the cloud", pv._brain.thinking)
+    pv.resize(420, 132)
+    pv.show()
+    pv.grab()
+    check("painted", True)
+    pv.hide()
+
+
 def main() -> int:
     from PySide6.QtWidgets import QApplication
     QApplication.instance() or QApplication([])
+    test_preview()
     test_paint()
     test_settings()
     test_score_state()

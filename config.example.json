@@ -30,5 +30,10 @@
   "next_suggest": true,
   "vault_read_folders": [],
   "vault_finder": "local",
-  "suggest_model": "claude-haiku-5-5"
+  "suggest_model": "claude-haiku-5-5",
+  "ghost_color": "theme",
+  "ghost_size": "s",
+  "ghost_motion": "lively",
+  "ghost_score_color": true,
+  "ghost_corner": "left"
 }

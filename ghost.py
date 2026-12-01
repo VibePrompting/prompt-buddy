@@ -7,10 +7,11 @@ ghost window) and `ghostpreview.GhostPreview` (Settings) use them.
 
 from __future__ import annotations
 
+import math
 import random
 
-from PySide6.QtCore import QRectF
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QRadialGradient
 
 # -- settings -----------------------------------------------------------------
 COLOR_IDS = ("theme", "white", "lavender", "sky", "rose", "peach", "lemon", "slate", "night")
@@ -356,3 +357,46 @@ class Brain:
         if face != self.face:
             self.face, changed = face, True
         return changed
+
+def paint_ghost_window(p: QPainter, brain: Brain, colors: tuple, gx: float, gy: float,
+                       w: float, h: float, now: float, motion: str) -> None:
+    """The ghost at its resting place (gx, gy) with its current move, bob and overlays; shared by
+    the ghost window and the Settings preview."""
+    cell = w / COLS
+    if colors[3]:                                      # "night": a soft light around it
+        halo = QRadialGradient(QPointF(gx + w / 2, gy + h / 2), w)
+        c = QColor(188, 210, 255, 110)
+        halo.setColorAt(0.3, c)
+        c.setAlpha(0)
+        halo.setColorAt(1.0, c)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(halo)
+        p.drawEllipse(QPointF(gx + w / 2, gy + h / 2), w, w)
+    dx = dy = rot = 0.0
+    sx = sy = 1.0
+    ox, oy = 0.5, 1.0
+    if brain.action:
+        dx, dy, rot, sx, sy = pose(brain.action, brain.action_progress(now))
+        ox, oy = ORIGIN[brain.action]
+    elif brain.sleeping and motion != "off":
+        breathe = 0.05 * math.sin(now / 2600 * 2 * math.pi)
+        sx, sy = 1 + breathe, 1 - breathe
+    elif motion != "off":
+        dy = -0.06 * (0.5 - 0.5 * math.cos(now / 2200 * 2 * math.pi))
+    p.save()
+    p.setRenderHint(QPainter.Antialiasing, bool(rot))     # crisp pixels unless it is turning
+    p.translate(gx + w * ox + dx * w, gy + h * oy + dy * h)
+    p.rotate(rot)
+    p.scale(sx * brain.face_dir, sy)
+    p.translate(-w * ox, -h * oy)
+    paint_ghost_px(p, 0, 0, cell, brain.frame, brain.face, colors)
+    p.restore()
+    p.setRenderHint(QPainter.Antialiasing, False)
+    if brain.thinking:
+        phase = 0.5 if motion == "off" else (now % 1500) / 1500
+        paint_cloud(p, gx + 0.62 * w, gy + 0.14 * h - 9 * cell, cell, phase)
+    if brain.sleeping:
+        paint_zzz(p, gx + 0.68 * w, gy + 0.22 * h, cell, (now % 2400) / 2400)
+    if brain.action == "freak":
+        paint_bang(p, gx + w / 2 - 2.5 * cell + dx * w, gy - 6 * cell + dy * h, cell)
