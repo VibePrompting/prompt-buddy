@@ -374,8 +374,8 @@ class Bubble(QWidget):
                 self._jump = None
         wx, wy = round(x - self._gx), round(y - self._gy)
         screen = QGuiApplication.screenAt(QPoint(wx, wy + self.height())) or QGuiApplication.primaryScreen()
-        if screen is not None:
-            wy = max(wy, screen.availableGeometry().top())
+        if screen is not None:                         # the ghost itself stays on screen; the empty
+            wy = max(wy, screen.availableGeometry().top() - round(self._gy))   # headroom may go off it
         if (wx, wy) != (self.x(), self.y()):
             self.move(wx, wy)
         if changed or self._jump or self._brain.action or self._brain.thinking or self._brain.sleeping \
@@ -2434,6 +2434,7 @@ class InputPanel(QWidget):
         if not keep_scores:
             self._scores = self._after = None
             self.score_view.clear()
+            self.score_value.emit(-1)          # no score: the ghost takes its own colour again
         self._show_questions()
         self._set_status("")
 

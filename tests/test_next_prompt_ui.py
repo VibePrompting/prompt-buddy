@@ -198,6 +198,9 @@ def test_ghost_anchor(app, pb) -> None:
         ctrl.bubble._brain.action = None
         ctrl.panel.sent.emit("a strong prompt")
         check("sent with a green score: flip", ctrl.bubble._brain.action == "flip")
+        ctrl.panel._reset_suggestions()      # what sending / emptying the box does
+        check("a cleared score: the ghost's own colour again", ctrl.bubble._score == -1
+              and ctrl.bubble._state == "own", f"{ctrl.bubble._score} {ctrl.bubble._state}")
         ctrl.on_delivered(True, "")
         ctrl.panel.hide()                    # what the panel itself does after a delivery
         wait(app, 100)

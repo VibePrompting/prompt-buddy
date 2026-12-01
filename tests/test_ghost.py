@@ -191,6 +191,17 @@ def test_paint() -> None:
     check("the corner of the grid stays transparent", img.pixelColor(0, 0).alpha() == 0)
     check("an eye pixel has the eye colour", img.pixelColor(2 * 3 + 1, 2 * 6 + 1).name() == colors[1].name(),
           img.pixelColor(7, 13).name())
+    img = QImage(120, 120, QImage.Format_ARGB32)
+    img.fill(Qt.transparent)
+    p = QPainter(img)
+    ghost.paint_ghost_window(p, ghost.Brain("off", "left"), ghost.colors_for("night", "own", th),
+                             40, 40, 24, 26, 0, "off")
+    p.end()
+    outside = [(34, 52), (70, 52), (52, 34), (36, 36)]
+    check("the night glow stays inside the ghost's box (no click-catching halo around it)",
+          all(img.pixelColor(x, y).alpha() == 0 for x, y in outside),
+          str([img.pixelColor(x, y).alpha() for x, y in outside]))
+    img = QImage(60, 60, QImage.Format_ARGB32)
     for name, fn in (("cloud", lambda q: ghost.paint_cloud(q, 0, 0, 2.0, 0)),
                      ("zzz", lambda q: ghost.paint_zzz(q, 0, 30, 2.0, 0.5)),
                      ("bang", lambda q: ghost.paint_bang(q, 0, 0, 2.0))):
@@ -250,7 +261,9 @@ def test_window() -> None:
     check("score colour off: keeps its colour", off.current_colors()[0].name() == "#8db1ff")
     b.set_anchor(100, 500, 5, False)
     avail = (QGuiApplication.screenAt(b.geometry().center()) or QGuiApplication.primaryScreen()).availableGeometry()
-    check("anchor_clamped_to_screen", b.y() >= avail.top(), f"{b.y()} < {avail.top()}")
+    gtop = b.ghost_global_rect().top()
+    check("anchor_clamped_to_screen: the ghost itself stays on screen, not sunk into the card",
+          abs(gtop - avail.top()) < 0.6, f"ghost top {gtop}, screen top {avail.top()}")
     b.set_anchor(80, 480, 200, True)
     check("open: marked open", b._open is True)
     b._jump_done()

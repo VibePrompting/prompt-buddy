@@ -358,12 +358,15 @@ class Brain:
             self.face, changed = face, True
         return changed
 
+
 def paint_ghost_window(p: QPainter, brain: Brain, colors: tuple, gx: float, gy: float,
                        w: float, h: float, now: float, motion: str) -> None:
     """The ghost at its resting place (gx, gy) with its current move, bob and overlays; shared by
     the ghost window and the Settings preview."""
     cell = w / COLS
-    if colors[3]:                                      # "night": a soft light around it
+    if colors[3]:                  # "night": a soft light, only inside its box (a translucent pixel
+        p.save()                   # catches clicks, so a halo around it would swallow the app's)
+        p.setClipRect(QRectF(gx, gy, w, h))
         halo = QRadialGradient(QPointF(gx + w / 2, gy + h / 2), w)
         c = QColor(188, 210, 255, 110)
         halo.setColorAt(0.3, c)
@@ -373,6 +376,7 @@ def paint_ghost_window(p: QPainter, brain: Brain, colors: tuple, gx: float, gy: 
         p.setPen(Qt.NoPen)
         p.setBrush(halo)
         p.drawEllipse(QPointF(gx + w / 2, gy + h / 2), w, w)
+        p.restore()
     dx = dy = rot = 0.0
     sx = sy = 1.0
     ox, oy = 0.5, 1.0
