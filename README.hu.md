@@ -15,6 +15,10 @@ A Prompt Buddy a Claude és a ChatGPT alkalmazásokat **nem módosítja**. Egy s
 tesz az alkalmazás beviteli doboza fölé, és a kész promptot onnan illeszti be.
 
 > **Állapot:** személyes projekt, aktív fejlesztés alatt. Csak Windowson és Python 3.14-en tesztelve.
+> Változások verziónként: [CHANGELOG.md](CHANGELOG.md) (angolul). Biztonsági hiba jelzése: [SECURITY.md](SECURITY.md).
+
+> **Független projekt.** A Prompt Buddy nem kapcsolódik az Anthropichoz vagy az OpenAI-hoz, és ők nem
+> támogatják vagy szponzorálják. A Claude az Anthropic, a ChatGPT az OpenAI védjegye.
 
 ---
 
