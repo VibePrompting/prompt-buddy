@@ -81,7 +81,7 @@ analyzer.score = _no_score
 
 
 def build_vault() -> None:
-    p = VAULT / "40 Gazdasági" / "41 Iktatás" / "Számla iktatás.md"
+    p = VAULT / "40 Pénzügyek" / "41 Iktatás" / "Számla iktatás.md"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text("# Számla iktatás\n\n## Döntésnapló\n- A számlák iktatása kézzel történik.\n",
                  encoding="utf-8")
@@ -111,7 +111,7 @@ def deep(app, panel, text: str) -> None:
 
 def test_calls(app, pb) -> None:
     print("The block in the calls")
-    panel = new_panel(pb, vault_read_folders=["40 Gazdasági"])
+    panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"])
     panel.edit.setPlainText(PROMPT)
     deep(app, panel, PROMPT)
     q = SEEN["questions"][0] if SEEN["questions"] else ""
@@ -141,7 +141,7 @@ def test_mark_layout(app, pb) -> None:
     print("The mark's room")
     from types import SimpleNamespace
     for theme_name in ("classic", "talking_ghost"):
-        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], panel_theme=theme_name)
+        panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"], panel_theme=theme_name)
         panel.set_pending({"final_text": "A previous prompt"})
         wait(app, 200)
         h0 = panel.height()
@@ -184,7 +184,7 @@ def test_ai_pick(app, pb) -> None:
     vault_reader.ai_pick = fake_pick
     try:
         reply[0] = ("Számla iktatás",)
-        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"], vault_finder="ai")
         panel.edit.setPlainText(VAGUE)
         deep(app, panel, VAGUE)
         q = SEEN["questions"][0] if SEEN["questions"] else ""
@@ -202,17 +202,17 @@ def test_ai_pick(app, pb) -> None:
         check("once per prompt session", len(calls) == 1, str(len(calls)))
 
         calls.clear()
-        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"])          # default: local only
+        panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"])          # default: local only
         deep(app, panel, VAGUE)
         wait(app, 200)
         check("local only (default): no pick call", calls == [])
 
-        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"], vault_finder="ai")
         deep(app, panel, PROMPT)
         wait(app, 200)
         check("a clear local winner: no pick call", calls == [], str(calls))
 
-        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"], vault_finder="ai")
         deep(app, panel, VAGUE)
         panel._reset_notes()                               # sent / cleared / another project meanwhile
         wait(app, 500)
@@ -223,7 +223,7 @@ def test_ai_pick(app, pb) -> None:
 
         calls.clear()
         reply[0] = "error"
-        panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], vault_finder="ai")
+        panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"], vault_finder="ai")
         deep(app, panel, VAGUE)
         wait(app, 500)
         deep(app, panel, VAGUE + " most")
@@ -243,7 +243,7 @@ def test_off(app, pb) -> None:
     q = SEEN["questions"][0] if SEEN["questions"] else ""
     check("no folders allowed: no block", bool(SEEN["questions"]) and BLOCK not in q)
     check("no folders allowed: no mark", not panel.notes_mark.isVisibleTo(panel))
-    panel = new_panel(pb, vault_read_folders=["40 Gazdasági"], mode="offline")
+    panel = new_panel(pb, vault_read_folders=["40 Pénzügyek"], mode="offline")
     check("offline: no block", panel._vault_block(PROMPT) == "")
 
 
@@ -259,7 +259,7 @@ def test_suggestions(app, pb) -> None:
     orig = nextprompt.run
     nextprompt.run = fake_run
     try:
-        ctrl = pb.Controller(tracker.ClaudeTracker(os.getpid()), new_cfg(vault_read_folders=["40 Gazdasági"]))
+        ctrl = pb.Controller(tracker.ClaudeTracker(os.getpid()), new_cfg(vault_read_folders=["40 Pénzügyek"]))
         clock = [100.0]
         ctrl._now = lambda: clock[0]
         tail = "Itt a terv a számlák iktatásához. Mehet?"

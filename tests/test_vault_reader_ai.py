@@ -25,7 +25,7 @@ import vault_reader as vr  # noqa: E402
 
 FAILS: list[str] = []
 V = Path(tempfile.mkdtemp(prefix="pb_vault_ai_"))
-ALLOWED = ["10 NBO", "40 Gazdasági", "50 Prompt Buddy"]
+ALLOWED = ["10 Webshop", "40 Pénzügyek", "50 Prompt Buddy"]
 BODY = "TITKOS-TÖRZSSZÖVEG"
 
 
@@ -43,11 +43,11 @@ def write(rel: str, text: str) -> Path:
 
 
 def build() -> None:
-    write("10 NBO/NBO — MOC.md", f"---\ntags:\n  - nbo\n  - lc\n---\n# NBO — MOC\n\n## Döntésnapló\n- {BODY}\n")
-    write("10 NBO/Akkreditív sablon.md", f"---\ntags:\n  - lc\n---\n# Akkreditív sablon\n\n{BODY}\n")
-    write("40 Gazdasági/Számla iktatás.md", f"# Számla iktatás\n\n{BODY}\n")
-    write("40 Gazdasági/Szállítói számlák.md", f"# Szállítói számlák\n\n{BODY}\n")
-    write("70 Privát/Titok.md", "# Titok\n\nszámla akkreditív\n")
+    write("10 Webshop/Projekt — MOC.md", f"---\ntags:\n  - webshop\n  - lc\n---\n# Projekt — MOC\n\n## Döntésnapló\n- {BODY}\n")
+    write("10 Webshop/Árajánlat sablon.md", f"---\ntags:\n  - lc\n---\n# Árajánlat sablon\n\n{BODY}\n")
+    write("40 Pénzügyek/Számla iktatás.md", f"# Számla iktatás\n\n{BODY}\n")
+    write("40 Pénzügyek/Szállítói számlák.md", f"# Szállítói számlák\n\n{BODY}\n")
+    write("70 Privát/Titok.md", "# Titok\n\nszámla árajánlat\n")
     write("50 Prompt Buddy/Prompt Buddy.md", "# Prompt Buddy\n\n## Döntésnapló\n- d\n")
     write("50 Prompt Buddy/Kontextus/Rólam.md", "# Rólam\n\nszámla\n")
     write("50 Prompt Buddy/Prompt-napló/x.md", "# x\n\nszámla\n")
@@ -92,16 +92,16 @@ def test_candidates() -> None:
     print("Candidates")
     notes = vr.Index(str(V), ALLOWED).notes()
     ranked = vr.rank(notes, "számla iktatás")
-    c = vr.candidates(notes, ranked, project="NBO")
+    c = vr.candidates(notes, ranked, project="Webshop")
     paths = [n.path for n in c]
     check("the ranked ones come first", paths[:len(ranked)] == [n.path for _, n in ranked][:len(paths)])
     check("no repeats", len(paths) == len(set(paths)))
     check("at most AI_CANDIDATES", len(c) <= vr.AI_CANDIDATES)
-    check("padded with the project's folder", any(n.folder == "10 NBO" for n in c))
+    check("padded with the project's folder", any(n.folder == "10 Webshop" for n in c))
     check("never a folder that is not allowed or Prompt Buddy's own",
           all(n.folder != "70 Privát" and "Kontextus" not in str(n.path) and "Prompt-napló" not in str(n.path)
               for n in c))
-    many = [vr.Note(Path(f"x{i}.md"), "10 NBO", f"T{i}", (), (), (), float(i)) for i in range(30)]
+    many = [vr.Note(Path(f"x{i}.md"), "10 Webshop", f"T{i}", (), (), (), float(i)) for i in range(30)]
     check("a long list is cut", len(vr.candidates(many, [], "")) == vr.AI_CANDIDATES)
     newest = vr.candidates(many, [], "")
     check("padding: the most recently changed first", newest[0].title == "T29", newest[0].title)
@@ -167,19 +167,19 @@ def test_picker() -> None:
     check("a clear local winner: no candidates", q.ai_candidates(idx, "számla iktatás") is None,
           str([(s, n.title) for s, n in vr.rank(idx.notes(), "számla iktatás")[:3]]))
 
-    gone = write("10 NBO/Eltűnő jegyzet.md", "# Eltűnő jegyzet\n\nx\n")
+    gone = write("10 Webshop/Eltűnő jegyzet.md", "# Eltűnő jegyzet\n\nx\n")
     idx2 = vr.Index(str(V), ALLOWED)
     target = next(n for n in idx2.notes() if n.title == "Eltűnő jegyzet")
-    moc = next(n for n in idx2.notes() if n.title == "NBO — MOC")
+    moc = next(n for n in idx2.notes() if n.title == "Projekt — MOC")
     p.set_ai([target, moc])
-    check("the AI's notes are used", [n.title for n in p.pick(idx2, "számla")] == ["Eltűnő jegyzet", "NBO — MOC"])
+    check("the AI's notes are used", [n.title for n in p.pick(idx2, "számla")] == ["Eltűnő jegyzet", "Projekt — MOC"])
     gone.unlink()
-    check("a deleted AI note is dropped", [n.title for n in p.pick(idx2, "számla")] == ["NBO — MOC"]
+    check("a deleted AI note is dropped", [n.title for n in p.pick(idx2, "számla")] == ["Projekt — MOC"]
           if idx2.notes(force=True) is not None else False)
     p.set_ai([])
     check("the AI said none: no notes", p.pick(idx2, "számla") == [])
     p.set_ai([moc])
-    check("an unsure local result keeps the AI's choice", [n.title for n in p.pick(idx2, "számla")] == ["NBO — MOC"])
+    check("an unsure local result keeps the AI's choice", [n.title for n in p.pick(idx2, "számla")] == ["Projekt — MOC"])
     got = [n.title for n in p.pick(idx2, "számla iktatás")]
     check("a sure, clearly better local result replaces the AI's choice", got[:1] == ["Számla iktatás"], str(got))
     check("and the AI is not asked again in this session", p.ai is None and p.asked
