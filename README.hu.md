@@ -434,7 +434,7 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | `usage.py` | költségnapló |
 | `config.py`, `i18n.py`, `lang.py`, `theme.py` | beállítások, feliratok, nyelvfelismerés, témák |
 | `tests/` | önálló tesztszkriptek |
-| `docs/` | telepítési útmutató (angol és magyar PDF) |
+| `docs/` | telepítési útmutató (angol és magyar PDF); a `make_guides.py` a szövegéből újragenerálja mindkettőt |
 | `research_notes/` | háttérkutatás a predikciós motorhoz (angolul) |
 
 ## Licenc
