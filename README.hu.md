@@ -170,6 +170,14 @@ Hét panel-téma közül választhatsz: Hajnali üveg, Vajpapír, Sötétkék ha
 kék, Tiszta kártya, Hajnali keret, Beszélő szellem. Van sötét mód is. Az „irányított” témák
 (Tiszta kártya, Hajnali keret, Beszélő szellem) lépésenként, egyenként mutatják a teendőt.
 
+### A szellem
+A kis pixeles szellem a beviteli mező tetején ül (nyitott panelnél a panel tetején), és rá kattintva
+nyílik meg a panel. Időnként sétál egyet, ugrik vagy szaltózik, hosszabb tétlenség után elalszik.
+Gondolatfelhő jelenik meg a feje fölött, amíg a pontszám készül. Gyenge promptnál (40 alatt) piros
+lesz és kiakad, erősnél (70-től) zöld lesz és ugrik, zöld prompt elküldésekor szaltózik. A színét,
+méretét, a mozgását, a Score-színt és a kiinduló sarkát a ⚙ Beállítások → *Szellem* lapon választhatod
+ki, élő előnézettel. Ha a Windows csökkentett mozgást kér, a szellem egy helyben marad.
+
 ### Nyelvek
 A felület nyelve angol vagy magyar. A kérdések, a javaslatok és az átírás mindig a **prompt
 nyelvét** követik, amelyet a program automatikusan felismer (magyar, angol vagy vegyes).
@@ -251,8 +259,8 @@ használnod, a program első induláskor magától létrehozza a sajátját.
 
 1. Nyisd meg a Claude asztali appot, a Claude Code-ot a VS Code-ban, a claude.ai-t, a ChatGPT
    asztali appot vagy a chatgpt.com-ot.
-2. A beviteli mező mellett megjelenik a Prompt Buddy kis **szellem** figurája. Kattints rá:
-   megnyílik a panel, pontosan a beviteli doboz fölött.
+2. A beviteli mező tetején, a bal felső sarokban megjelenik a Prompt Buddy kis **szellem** figurája.
+   Kattints rá: megnyílik a panel, pontosan a beviteli doboz fölött, és a szellem átugrik a tetejére.
 3. Írd be a promptot a panelbe. Rövid szünet után megjelenik:
    - a **pontszám** (jobb alul),
    - a **kérdések** (lenyitható sor),
@@ -285,8 +293,8 @@ A tálcaikon menüje: **Beállítások**, **Heti összefoglaló (eddigi hét)**,
 
 ## Beállítások
 
-A ⚙ ablakban (vagy a `config.json` fájlban). Az ablak bal oldalán öt lap van: **Általános**
-(nyelv, megjelenés), **AI szolgáltató** (mód, szolgáltató, kulcs; a feladatonkénti modellek és a
+A ⚙ ablakban (vagy a `config.json` fájlban). Az ablak bal oldalán hat lap van: **Általános**
+(nyelv, megjelenés), **Szellem** (szín, méret, mozgás, Score-szín, hely, élő előnézettel), **AI szolgáltató** (mód, szolgáltató, kulcs; a feladatonkénti modellek és a
 Jev-pontozás a *Haladó* részben), **Írássegítők** (prediktív szöveg, javaslatok, helyesírás,
 ajánlások), **Vault és napló** és **Használat** (statisztika és API-költség). Egy **Mentés** gomb
 menti minden lap változását; ha valami hiányzik, a Mentés megnyitja azt a lapot.
@@ -307,6 +315,11 @@ menti minden lap változását; ha valami hiányzik, a Mentés megnyitja azt a l
 | Javítás erőssége | `fix_level` | `2` | `0` ki … `4` átfogó (egész szám 0 és 4 között) |
 | Helyesírási javaslatok | `fix_spelling` | be | |
 | Javaslat-buborék | `suggest_bubble` | be | ki: csak kiemelés, a javaslat súgóként |
+| Szellem színe | `ghost_color` | `theme` | `theme` (a téma színe), `white`, `lavender`, `sky`, `rose`, `peach`, `lemon`, `slate` vagy `night` |
+| Szellem mérete | `ghost_size` | `s` | `s` (kicsi), `m` (közepes) vagy `l` (nagy) |
+| Szellem mozgása | `ghost_motion` | `lively` | `lively` (sétál és reagál), `calm` (csak reagál) vagy `off` (egy helyben áll) |
+| Score-szín | `ghost_score_color` | be | gyenge promptnál piros, erősnél zöld |
+| Szellem helye | `ghost_corner` | `left` | `left` vagy `right`: a beviteli mező melyik felső sarkából indul |
 | Prediktív szöveg | `complete_mode` | `ai` | `off`, `local` (ingyenes, offline) vagy `ai` (helyi + AI) |
 | Következő-prompt javaslatok | `next_suggest` | be | minden válasz után 1–3 rövid javaslat a következő promptodra (`api` mód); a beszélgetés végét is elküldi |
 | Jegyzetek keresése | `vault_finder` | `local` | `local`: csak helyi keresés (AI-hívás nélkül); `ai`: helyi keresés + egy olcsó AI-választás, ha a helyi találat bizonytalan |
@@ -406,6 +419,7 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | Fájl | Feladat |
 |---|---|
 | `app.py` | a felület: panel, szellem-figura, beállítások, tálcaikon, belépési pont |
+| `ghost.py`, `ghostpreview.py` | a szellem: rajz, színek, mozdulatok és a beállítások előnézete |
 | `tracker.py`, `winevents.py`, `winutil.py` | a Claude és a ChatGPT ablakainak és beviteli mezőjének követése (UI Automation) |
 | `analyzer.py` | az AI-munka: pontozás, kérdések, javaslatok, átírás |
 | `providers.py` | az AI-szolgáltatók: Anthropic, OpenAI és OpenAI-kompatibilis végpontok |

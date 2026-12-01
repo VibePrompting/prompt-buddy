@@ -17,11 +17,11 @@ from collections import OrderedDict
 # uiautomation already sets the DPI mode; Qt's own attempt is just noise
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
-from PySide6.QtCore import (QEvent, QLockFile, QPoint, QRect, QRectF, Qt, QThread, QTimer,
-                            QUrl, QVariantAnimation, Signal)
+from PySide6.QtCore import (QElapsedTimer, QEvent, QLockFile, QPoint, QRect, QRectF, Qt,
+                            QThread, QTimer, QUrl, QVariantAnimation, Signal)
 from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QPainter,
                            QPixmap, QTextCharFormat, QTextCursor)
-from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QFrame,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPlainTextEdit, QPushButton,
                                QScrollArea, QStackedWidget, QSystemTrayIcon, QTextBrowser,
@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QF
 import analyzer
 import completer
 import config
+import ghost
 import guide
 import history
 import i18n
@@ -52,6 +53,7 @@ import vault
 import vault_reader
 from flowlayout import FlowLayout
 from glass import CardFrame, EdgeGlow, GhostMark, Toast, fade_in, glow_effect, paint_ghost
+from ghostpreview import GhostPreview
 from guidecard import GuideBar, ScoreChip, SpeechBubble
 from i18n import t
 from scoreview import ScoreView
@@ -59,12 +61,9 @@ from tracker import ClaudeTracker, State, assistant_of, frame_rect, project_inpu
 from winevents import WindowWatcher
 from winutil import reduced_motion
 
-ORB = 52            # size of the orb widget (the orb + its glow)
-GAP = 6             # distance from the input box
 PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
 SUGG_KEPT_MAX = 8   # windows whose last next-prompt suggestions are kept
-HOP_MS = 320         # the ghost hops on a better score and on an accepted suggestion
 RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # colours of the native settings window and of the dot
 SUGGEST_DOT = "#7cb8ff"     # the ghost's second dot: next-prompt suggestions are ready
 
@@ -266,7 +265,14 @@ class Worker(QThread):
 
 
 class Bubble(QWidget):
-    def __init__(self, on_click) -> None:
+    """The ghost: sits on the input box's top edge (on the card's while the panel is open), opens
+    the panel on a click, walks now and then, and shows the score with its colour (see ghost.py)."""
+
+    JUMP_MS = 480           # the arc between the input box and the card
+    FADE_MS = 500           # the score colour's change
+    TICK_MS = 33
+
+    def __init__(self, on_click, cfg: dict | None = None) -> None:
         super().__init__()
         self._on_click = on_click
         self._hover = False
@@ -274,36 +280,173 @@ class Bubble(QWidget):
                             | Qt.WindowDoesNotAcceptFocus)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
-        self.setFixedSize(ORB, ORB)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Prompt Buddy")
-        self._tick = 0
         self._pending = False
         self._suggest = False
-        self._anim = QTimer(self)
-        self._anim.timeout.connect(self._step)
-        self._anim.start(80)
-        self._hop_y = 0.0
-        self._hop = QVariantAnimation(self)
-        self._hop.setDuration(HOP_MS)
-        self._hop.setStartValue(0.0)
-        self._hop.setEndValue(1.0)
-        self._hop.valueChanged.connect(self._hop_step)
+        self._open = False
+        self._state = "own"                     # score colour: "low" / "own" / "high"
+        self._score = -1
+        self._anchor: tuple[float, float, float] | None = None
+        self._jump: tuple[float, float, float] | None = None   # (from x, from y, start ms)
+        self._clock = QElapsedTimer()
+        self._clock.start()
+        self._s = ghost.settings_of(cfg or {})
+        self._brain = ghost.Brain(self._motion(), self._s["corner"])
+        self._colors = self._target_colors()
+        self._from_colors = self._colors
+        self._fade = QVariantAnimation(self)
+        self._fade.setDuration(self.FADE_MS)
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.valueChanged.connect(self._fade_step)
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._advance)
+        self._apply_size()
+
+    # -- settings and geometry --------------------------------------------------
+    def _now(self) -> float:
+        return float(self._clock.elapsed())
+
+    def _motion(self) -> str:
+        return "off" if reduced_motion() else self._s["motion"]
+
+    def _apply_size(self) -> None:
+        self._w = ghost.SIZES[self._s["size"]]
+        self._cell = self._w / ghost.COLS
+        self._h = self._cell * ghost.ROWS
+        self.setFixedSize(math.ceil(self._w * 2.8), math.ceil(self._h * 2.6))
+        self._gx = 0.6 * self._w                       # the ghost's resting place in the window
+        self._gy = self.height() - self._h - 2
+
+    def apply_settings(self, cfg: dict) -> None:
+        """The ghost settings changed (Settings saved)."""
+        self._s = ghost.settings_of(cfg)
+        self._brain.configure(self._motion(), self._s["corner"])
+        self._brain.x = None                           # back to its corner
+        self._apply_size()
+        self._recolor(react=False)
+        self._advance()
+
+    def ghost_rect(self) -> QRectF:
+        """The ghost's pixels in window coordinates (only these take a click)."""
+        return QRectF(self._gx, self._gy, self._w, self._h)
+
+    def ghost_global_rect(self) -> QRectF:
+        return self.ghost_rect().translated(self.x(), self.y())
+
+    def set_anchor(self, left: float, right: float, top: float, open_: bool) -> None:
+        """The edge it sits on (logical px): the input box, or the card while the panel is open.
+        A change between the two is a jump; a moved window just moves it."""
+        if open_ != self._open:
+            if self._anchor is not None:
+                g = self.ghost_global_rect()
+                self._jump = (g.left(), g.top(), self._now())
+            self._open = open_
+            self._brain.x = None
+            self._brain.touch(self._now())
+        self._anchor = (left, right, top)
+        self._advance()
+
+    def _jump_done(self) -> None:
+        self._jump = None
+        self._advance()
+
+    def _target_pos(self) -> tuple[float, float]:
+        """Where the ghost's top-left should be now (global, logical px)."""
+        left, _right, top = self._anchor
+        return left + (self._brain.x or 0.0), top + self._cell - self._h
+
+    def _advance(self) -> None:
+        """One step of the clock: the brain, the jump, the window's position, a repaint."""
+        if self._anchor is None:
+            return
+        now = self._now()
+        left, right, _top = self._anchor
+        changed = self._brain.tick(now, right - left, self._w, self._open)
+        x, y = self._target_pos()
+        if self._jump:
+            fx, fy, start = self._jump
+            t = 1.0 if self._motion() == "off" else min(1.0, (now - start) / self.JUMP_MS)
+            e = 2 * t * t if t < 0.5 else 1 - (-2 * t + 2) ** 2 / 2
+            x, y = fx + (x - fx) * e, fy + (y - fy) * e - 30 * math.sin(math.pi * t)
+            if t >= 1.0:
+                self._jump = None
+        wx, wy = round(x - self._gx), round(y - self._gy)
+        screen = QGuiApplication.screenAt(QPoint(wx, wy + self.height())) or QGuiApplication.primaryScreen()
+        if screen is not None:                         # the ghost itself stays on screen; the empty
+            wy = max(wy, screen.availableGeometry().top() - round(self._gy))   # headroom may go off it
+        if (wx, wy) != (self.x(), self.y()):
+            self.move(wx, wy)
+        if changed or self._jump or self._brain.action or self._brain.thinking or self._brain.sleeping \
+                or self._s["motion"] != "off":
+            self.update()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._timer.start(self.TICK_MS)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self._timer.stop()
+
+    # -- colour -----------------------------------------------------------------
+    def _target_colors(self) -> tuple:
+        return ghost.colors_for(self._s["color"], self._state, theme.current(), self._hover)
+
+    def current_colors(self) -> tuple:
+        return self._colors
+
+    def _fade_step(self, v: float) -> None:
+        a, b = self._from_colors, self._target_colors()
+        mix = [QColor.fromRgbF(*(ca + (cb - ca) * v for ca, cb in zip(x.getRgbF(), y.getRgbF())))
+               for x, y in zip(a[:3], b[:3])]
+        self._colors = (*mix, b[3])
+        self.update()
+
+    def _recolor(self, react: bool) -> None:
+        prev = self._state
+        self._state = ghost.score_state(self._score) if self._s["score_color"] else "own"
+        if react and self._state == prev:
+            return                                     # the same score shown again: nothing to do
+        self._from_colors = self._colors
+        self._fade.stop()
+        if self._motion() == "off":
+            self._fade_step(1.0)
+        else:
+            self._fade.start()
+        if react and self._state != prev:
+            if self._state == "low":
+                self.react("freak")
+            elif self._state == "high":
+                self.react("hop")
+
+    def set_score(self, value: int) -> None:
+        """The panel's current score (-1: none). Red below 40, green from 70, else its own colour."""
+        self._score = value
+        self._recolor(react=True)
+
+    def apply_theme(self) -> None:
+        """The theme changed: the "theme" colour follows it."""
+        self._from_colors = self._colors
+        self._fade_step(1.0)
+
+    # -- moves --------------------------------------------------------------------
+    def react(self, name: str) -> None:
+        self._brain.react(name, self._now())
+        self.update()
+
+    def set_thinking(self, on: bool) -> None:
+        self._brain.set_thinking(on)
+        self.update()
+
+    def touch(self) -> None:
+        self._brain.touch(self._now())
 
     def hop(self) -> None:
         """A short hop: the score improved, or a suggestion was accepted."""
-        if self.isVisible() and not reduced_motion():
-            self._hop.stop()
-            self._hop.start()
-
-    def _hop_step(self, v: float) -> None:
-        self._hop_y = -6 * math.sin(math.pi * v)
-        self.update()
-
-    def _step(self) -> None:
         if self.isVisible():
-            self._tick += 1
-            self.update()
+            self.react("hop")
 
     def set_pending(self, pending: bool) -> None:
         """Small dot: the previous sent prompt is waiting for feedback."""
@@ -321,36 +464,42 @@ class Bubble(QWidget):
         self.update()
 
     def paintEvent(self, _event) -> None:
-        bob = 1.5 * math.sin(self._tick / 6) + self._hop_y   # slow floating + hop
-        phase = (self._tick // 5) % 2                 # waving skirt
         p = QPainter(self)
-        paint_ghost(p, QRectF(self.rect()), self._hover, phase, bob)
+        ghost.paint_ghost_window(p, self._brain, self._colors, self._gx, self._gy, self._w, self._h,
+                           self._now(), self._motion())
+        d = self._w * 0.3                              # the two dots at the ghost's top corners
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
         if self._pending:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(Qt.NoPen)
             p.setBrush(QColor(AMBER))
-            p.drawEllipse(QRectF(ORB - 17, 9, 8, 8))
+            p.drawEllipse(QRectF(self._gx + self._w - d * 0.6, self._gy - d * 0.4, d, d))
         if self._suggest:
-            p.setRenderHint(QPainter.Antialiasing)
-            p.setPen(Qt.NoPen)
             p.setBrush(QColor(SUGGEST_DOT))
-            p.drawEllipse(QRectF(9, 9, 8, 8))
+            p.drawEllipse(QRectF(self._gx - d * 0.4, self._gy - d * 0.4, d, d))
 
     def enterEvent(self, _event) -> None:
         self._hover = True
-        self.update()
+        self.touch()
+        self._from_colors = self._colors
+        self._fade_step(1.0)
 
     def leaveEvent(self, _event) -> None:
         self._hover = False
-        self.update()
+        self._from_colors = self._colors
+        self._fade_step(1.0)
 
-    def mousePressEvent(self, _event) -> None:
+    def mousePressEvent(self, event) -> None:
+        if not self.ghost_rect().adjusted(-2, -2, 2, 2).contains(event.position()):
+            event.ignore()                             # the empty part of the window is not the ghost
+            return
+        self.touch()
         self._on_click()
+
 
 
 class SettingsDialog(QDialog):
     """Categories in a sidebar, one page each (like the Claude and ChatGPT settings), one Save."""
-    PAGES = ("general", "ai", "writing", "vault", "usage")   # stable ids, in sidebar order
+    PAGES = ("general", "ghost", "ai", "writing", "vault", "usage")   # stable ids, in sidebar order
     _last_page = "general"                                    # the last page shown in this app run
 
     def __init__(self, cfg: dict, on_theme=None, on_dark=None) -> None:
@@ -484,8 +633,8 @@ class SettingsDialog(QDialog):
         buttons = QHBoxLayout()
         right.addLayout(buttons)
         buttons.addStretch(1)
-        build ={"general": self._page_general, "ai": self._page_ai, "writing": self._page_writing,
-                 "vault": self._page_vault, "usage": self._page_usage}
+        build ={"general": self._page_general, "ghost": self._page_ghost, "ai": self._page_ai,
+                 "writing": self._page_writing, "vault": self._page_vault, "usage": self._page_usage}
         for pid in self.PAGES:
             self.nav.addItem(t("s_cat_" + pid))
             area = QScrollArea(self.pages)
@@ -534,6 +683,100 @@ class SettingsDialog(QDialog):
         form.addRow(t("s_dark"), self.dark)
         form.addRow(t("s_glow"), self.glow)
         form.addRow(t("s_bubble"), self.bubble)
+
+    def _page_ghost(self, form: QFormLayout, _col) -> None:
+        """The ghost's colour, size, motion, score colour and position, with a live preview."""
+        s = ghost.settings_of(self.cfg)
+        self.ghost_preview = GhostPreview()
+        self.ghost_preview.setToolTip(t("s_ghost_preview_tip"))
+        form.addRow(self.ghost_preview)
+        tries = QWidget(objectName="ghostTries")
+        tl = QHBoxLayout(tries)
+        tl.setContentsMargins(0, 0, 0, 0)
+        self.ghost_try: dict[str, QPushButton] = {}
+        for name in ("hop", "flip", "freak", "think", "walk"):
+            b = self.ghost_try[name] = QPushButton(t("s_ghost_try_" + name), tries)
+            b.setAutoDefault(False)
+            b.clicked.connect(lambda _c=False, n=name: self.ghost_preview.play(n))
+            tl.addWidget(b)
+        tl.addStretch(1)
+        form.addRow(tries)
+        swatches = QWidget(objectName="ghostSwatches")
+        sl = QHBoxLayout(swatches)
+        sl.setContentsMargins(0, 0, 0, 0)
+        sl.setSpacing(6)
+        self.ghost_colors = QButtonGroup(self)
+        th = theme.current()
+        for cid in ghost.COLOR_IDS:
+            b = QToolButton(swatches, objectName="ghostSwatch")
+            b.setCheckable(True)
+            b.setFixedSize(24, 24)
+            b.setProperty("ghost_id", cid)
+            b.setToolTip(t("ghost_color_" + cid))
+            b.setAccessibleName(t("ghost_color_" + cid))
+            fill = ghost.colors_for(cid, "own", th)[0].name()
+            if cid == "theme":                         # half the theme's ghost colour, half its glow
+                glow = QColor(*th["halo"]).name()
+                fill = f"qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0.5 {fill}, stop:0.51 {glow})"
+            b.setStyleSheet(f"QToolButton {{ background: {fill}; border: 2px solid rgba(128,128,128,90);"
+                            f" border-radius: 12px; }} QToolButton:checked {{ border: 2px solid palette(highlight); }}")
+            b.setChecked(cid == s["color"])
+            self.ghost_colors.addButton(b)
+            sl.addWidget(b)
+        sl.addStretch(1)
+        form.addRow(t("s_ghost_color"), swatches)
+        sizes = QWidget(objectName="ghostSizes")
+        zl = QHBoxLayout(sizes)
+        zl.setContentsMargins(0, 0, 0, 0)
+        zl.setSpacing(0)
+        self.ghost_size = QButtonGroup(self)
+        for sid in ghost.SIZES:
+            b = QPushButton(t("s_size_" + sid), sizes)
+            b.setCheckable(True)
+            b.setAutoDefault(False)
+            b.setProperty("ghost_id", sid)
+            b.setChecked(sid == s["size"])
+            self.ghost_size.addButton(b)
+            zl.addWidget(b)
+        zl.addStretch(1)
+        form.addRow(t("s_ghost_size"), sizes)
+        self.ghost_motion = QComboBox()
+        for m in ghost.MOTIONS:
+            self.ghost_motion.addItem(t("s_motion_" + m), m)
+        self.ghost_motion.setCurrentIndex(self.ghost_motion.findData(s["motion"]))
+        form.addRow(t("s_ghost_motion"), self.ghost_motion)
+        self.ghost_score = QComboBox()
+        self.ghost_score.addItem(t("s_ghost_score_on"), True)
+        self.ghost_score.addItem(t("s_ghost_score_off"), False)
+        self.ghost_score.setCurrentIndex(0 if s["score_color"] else 1)
+        self.ghost_score.setToolTip(t("s_ghost_score_tip"))
+        form.addRow(t("s_ghost_score"), self.ghost_score)
+        self.ghost_corner = QComboBox()
+        for c in ghost.CORNERS:
+            self.ghost_corner.addItem(t("s_corner_" + c), c)
+        self.ghost_corner.setCurrentIndex(self.ghost_corner.findData(s["corner"]))
+        form.addRow(t("s_ghost_corner"), self.ghost_corner)
+        note = QLabel(t("s_ghost_reduced"), objectName="hint")
+        note.setWordWrap(True)
+        form.addRow(note)
+        self.ghost_colors.buttonClicked.connect(lambda _b: self._ghost_changed())
+        self.ghost_size.buttonClicked.connect(lambda _b: self._ghost_changed())
+        for box in (self.ghost_motion, self.ghost_score, self.ghost_corner):
+            box.currentIndexChanged.connect(lambda _i: self._ghost_changed())
+        self._ghost_changed()
+
+    def _ghost_choice(self) -> dict:
+        """The Ghost page's choices, in ghost.settings_of form."""
+        def pick(group: QButtonGroup) -> str:
+            b = group.checkedButton()
+            return b.property("ghost_id") if b else ""
+        return ghost.settings_of({"ghost_color": pick(self.ghost_colors), "ghost_size": pick(self.ghost_size),
+                                  "ghost_motion": self.ghost_motion.currentData(),
+                                  "ghost_score_color": self.ghost_score.currentData(),
+                                  "ghost_corner": self.ghost_corner.currentData()})
+
+    def _ghost_changed(self) -> None:
+        self.ghost_preview.set_settings(self._ghost_choice())
 
     def _page_ai(self, form: QFormLayout, col: QVBoxLayout) -> None:
         form.addRow(t("s_mode"), self.mode)
@@ -844,6 +1087,9 @@ class SettingsDialog(QDialog):
         self.cfg["vault_log"] = self.vault_log.currentData()
         self.cfg["complete_mode"] = self.complete.currentData()
         self.cfg["suggest_bubble"] = self.bubble.currentData()
+        g = self._ghost_choice()
+        self.cfg.update({"ghost_color": g["color"], "ghost_size": g["size"], "ghost_motion": g["motion"],
+                         "ghost_score_color": g["score_color"], "ghost_corner": g["corner"]})
         self.cfg["fix_spelling"] = self.spelling.currentData()
         self.cfg["recommend_tools"] = self.recommend.currentData()
         self.cfg["next_suggest"] = self.next_suggest.currentData()
@@ -968,6 +1214,10 @@ class InputPanel(QWidget):
     level_changed = Signal(float)   # brightness from the score (0–1) for the edge glow
     cheer = Signal()                # the score improved or a suggestion was accepted: the ghost hops
     sent = Signal(str)              # a prompt was sent (next-prompt suggestions: not an answer yet)
+    score_value = Signal(int)       # the score shown (-1: none): the ghost's colour follows it
+    thinking = Signal(bool)         # a scoring call is running: the ghost's thought cloud
+    empty_submit = Signal()         # Ctrl+Enter / Esc on an empty box: the ghost freaks out
+    visible_changed = Signal(bool)  # the panel was shown or hidden: the ghost moves box ↔ card
     settings_saved = Signal()       # the ⚙ window closed (next-prompt suggestions: switch, key)
 
     def __init__(self, deliver, cfg: dict) -> None:
@@ -980,6 +1230,7 @@ class InputPanel(QWidget):
         self._pending: dict | None = None       # sent session waiting for feedback
         self._seq = 0
         self._workers: set[Worker] = set()
+        self._scoring = 0                      # scoring calls in flight (the ghost's thought cloud)
         self._suppress = False
         # question state: {"id","question","options","multi","why","sel","own","mindegy"}
         self._qs: list[dict] = []
@@ -1371,6 +1622,20 @@ class InputPanel(QWidget):
         super().resizeEvent(event)
         self._place_perch()
 
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self.visible_changed.emit(True)
+
+    def hideEvent(self, event) -> None:
+        super().hideEvent(event)
+        self.visible_changed.emit(False)
+
+    def card_anchor(self) -> tuple[float, float, float]:
+        """The edge the ghost sits on while the panel is open (global, logical px): the card's top,
+        with the ghost 16 px in from its left (where the Talking ghost's perch was)."""
+        tl = self.card.mapToGlobal(QPoint(0, 0))
+        return (tl.x() + 16 - ghost.INSET, tl.x() + self.card.width() - 16 + ghost.INSET, tl.y())
+
     def _place_perch(self) -> None:
         card = self.card.geometry()
         self.perch.move(card.left() + 16, card.top() - PERCH_SIZE + 3)
@@ -1438,9 +1703,10 @@ class InputPanel(QWidget):
         # position of the header: above the text, below it for the Talking ghost
         self.card_lay.removeWidget(self.head)
         self.card_lay.insertWidget(1 if g and g["head_below"] else 0, self.head)
-        self.head_mark.setVisible(bool(g) and not g["speech"])
+        # the ghost window sits on the card now (Bubble): no ghost inside the card
+        self.head_mark.setVisible(False)
         speech = bool(g) and g["speech"]
-        self.perch.setVisible(speech)
+        self.perch.setVisible(False)
         (self.speech.lay if speech else self.inset_lay).addWidget(self.guide)
         self.guide.setMinimumHeight(g["guide_min"] if g else 0)
         self.outer.setContentsMargins(PANEL_PAD, PERCH_TOP if speech else PANEL_PAD,
@@ -1584,6 +1850,7 @@ class InputPanel(QWidget):
             self._flush_answers()     # an answer not yet turned into a sentence must not be lost either
         text = (text if text is not None else self.edit.toPlainText()).strip()
         if not text:
+            self.empty_submit.emit()
             self.hide()
             return
         self.timer.stop()
@@ -1731,9 +1998,11 @@ class InputPanel(QWidget):
         """Big score and per-dimension bars; with `after`, also the before → after change."""
         shown = after or before
         if not shown:
+            self.score_value.emit(-1)
             self.score_view.clear()
             self._relayout()
             return
+        self.score_value.emit(int(shown.get("score", -1)))
         rows = []
         for dim in analyzer.DIMS:
             if dim not in shown["scores"]:
@@ -1830,6 +2099,10 @@ class InputPanel(QWidget):
 
     def _finish(self, w: Worker, seq: int, res, err: str, slot) -> None:
         self._workers.discard(w)
+        if slot == self._scores_done:          # a scoring call ended, used or dropped as stale
+            self._scoring = max(0, self._scoring - 1)
+            if not self._scoring:
+                self.thinking.emit(False)
         if seq == self._seq:
             slot(res, err)
 
@@ -1843,6 +2116,8 @@ class InputPanel(QWidget):
         self._score_ms = None
         mode, path, language = self._mode_text(), cfg["vault_path"], self._lang
         self._seq += 1
+        self._scoring += 1
+        self.thinking.emit(True)
         self._run(lambda: analyzer.score(text, cfg, mode, vault.load_bank(path), language),
                   self._scores_done, new_seq=False)
 
@@ -2159,6 +2434,7 @@ class InputPanel(QWidget):
         if not keep_scores:
             self._scores = self._after = None
             self.score_view.clear()
+            self.score_value.emit(-1)          # no score: the ghost takes its own colour again
         self._show_questions()
         self._set_status("")
 
@@ -3104,7 +3380,8 @@ class Controller:
     def __init__(self, tracker: ClaudeTracker, cfg: dict) -> None:
         self.tracker, self.cfg = tracker, cfg
         self.panel = InputPanel(tracker.deliver, cfg)
-        self.bubble = Bubble(self.toggle_panel)
+        self.bubble = Bubble(self.toggle_panel, cfg)
+        self._hiding = False                    # _hide_all: the panel hides but stays wanted
         self.glow = EdgeGlow()
         self.toast = Toast()
         self.panel_wanted = False
@@ -3121,6 +3398,12 @@ class Controller:
         self.panel.language_changed.connect(lambda: self.bubble.set_pending(self.bubble._pending))
         self.panel.level_changed.connect(self.glow.set_level)
         self.panel.cheer.connect(self.bubble.hop)
+        self.panel.score_value.connect(self.bubble.set_score)
+        self.panel.thinking.connect(self.bubble.set_thinking)
+        self.panel.empty_submit.connect(lambda: self.bubble.react("freak"))
+        self.panel.visible_changed.connect(self._panel_visible)
+        self.panel.edit.textChanged.connect(self.bubble.touch)
+        self.panel.sent.connect(self._sent)
         self.panel.theme_changed.connect(self._theme_changed)
         try:
             self.panel.set_pending(journal.pending_feedback())
@@ -3142,8 +3425,19 @@ class Controller:
         self.panel.settings_saved.connect(self._settings_saved)
         tracker.set_reading(nextprompt.enabled(cfg))
 
+    def _panel_visible(self, visible: bool) -> None:
+        """The panel hid itself (sent, Esc, empty box): it is no longer wanted, and the ghost goes
+        back to the input box. Hidden by _hide_all (the app in the background), it stays wanted."""
+        if not visible and not self._hiding:
+            self.panel_wanted = False
+        QTimer.singleShot(0, self.apply)
+
+    def _sent(self, _text: str) -> None:
+        if self.bubble._score >= 70:
+            self.bubble.react("flip")
+
     def _theme_changed(self) -> None:
-        self.bubble.update()
+        self.bubble.apply_theme()
         self.glow.update()
         self.toast.apply_theme()
 
@@ -3205,6 +3499,7 @@ class Controller:
     def _settings_saved(self) -> None:
         """A new key or switch: suggestions may run again (a fatal error paused them)."""
         self.answers.resume()
+        self.bubble.apply_settings(self.cfg)
         on = nextprompt.enabled(self.cfg)
         self.tracker.set_reading(on)
         if not on:
@@ -3234,7 +3529,11 @@ class Controller:
 
     def _hide_all(self) -> None:
         self.bubble.hide()
-        self.panel.hide()
+        self._hiding = True
+        try:
+            self.panel.hide()
+        finally:
+            self._hiding = False
         self.glow.hide()
 
     def apply(self) -> None:
@@ -3252,10 +3551,6 @@ class Controller:
         left, top, right, bottom = inp
         lx, ly = to_logical(left, top)
         rx, by = to_logical(right, bottom)
-        # orb: right of the box, vertically centred (the orb's glow is ~8 px)
-        self.bubble.move(int(rx) + GAP - 8, int((ly + by) / 2 - ORB / 2))
-        if not self.bubble.isVisible():
-            fade_in(self.bubble)
         if self.cfg.get("edge_glow", True):
             # around the visible frame (GetWindowRect includes the invisible border too)
             fr = frame_rect(st.hwnd) or win
@@ -3277,6 +3572,14 @@ class Controller:
                 self.panel.open()
         else:
             self.panel.hide()
+        # the ghost: on the card while the panel is open, else on the input box's top edge
+        if self.panel.isVisible():
+            self.bubble.set_anchor(*self.panel.card_anchor(), True)
+        else:
+            self.bubble.set_anchor(lx, rx, ly, False)
+        if not self.bubble.isVisible():
+            fade_in(self.bubble)
+        self.bubble.raise_()
 
 
 def make_tray(app: QApplication, controller: Controller) -> QSystemTrayIcon:

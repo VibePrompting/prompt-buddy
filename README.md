@@ -168,6 +168,14 @@ Seven panel themes: Dawn glass, Butter paper, Navy with a dawn accent, Original 
 Dawn frame, Talking ghost. There is also a dark mode. The "guided" themes (Clean card, Dawn frame,
 Talking ghost) show one step at a time.
 
+### The ghost
+The small pixel ghost sits on top of the input box (on top of the panel while it is open), and
+clicking it opens the panel. Now and then it walks, hops or flips, and after a longer idle time it
+falls asleep. A thought cloud shows above its head while the score is being computed. For a weak
+prompt (below 40) it turns red and freaks out, for a strong one (70 and up) it turns green and hops,
+and sending a green prompt makes it flip. Choose its colour, size, motion, score colour and starting
+corner in ⚙ Settings → *Ghost*, with a live preview. If Windows asks for reduced motion, it stays still.
+
 ### Languages
 The interface is in English or Hungarian. Questions, suggestions and rewrites always follow the
 **language of your prompt**, which Prompt Buddy detects automatically (English, Hungarian or mixed).
@@ -248,8 +256,8 @@ its own file on first start.
 
 1. Open the Claude desktop app, Claude Code in VS Code, claude.ai, the ChatGPT desktop app or
    chatgpt.com.
-2. A small **ghost** figure appears next to the input box. Click it to open the panel, right
-   over the input box.
+2. A small **ghost** figure appears on top of the input box, at its top-left corner. Click it to open
+   the panel, right over the input box; the ghost hops up onto the panel.
 3. Type your prompt in the panel. After a short pause you get:
    - the **score** (bottom right),
    - the **questions** (collapsible row),
@@ -282,8 +290,8 @@ Tray icon menu: **Settings**, **Weekly summary (this week so far)**, **Quit**.
 
 ## Settings
 
-In the ⚙ window (or in `config.json`). The window has five pages in a sidebar: **General**
-(language, look), **AI provider** (mode, provider, key; the models per task and the Jev scoring
+In the ⚙ window (or in `config.json`). The window has six pages in a sidebar: **General**
+(language, look), **Ghost** (colour, size, motion, score colour, position, with a live preview), **AI provider** (mode, provider, key; the models per task and the Jev scoring
 under *Advanced*), **Writing help** (predictive text, suggestions, spelling, recommendations),
 **Vault and log** and **Usage** (statistics and API cost). One **Save** button keeps the changes of
 every page; if something is missing, Save opens the page that needs it.
@@ -304,6 +312,11 @@ every page; if something is missing, Save opens the page that needs it.
 | Fix strength | `fix_level` | `2` | `0` off … `4` comprehensive (integer 0–4) |
 | Spelling suggestions | `fix_spelling` | on | |
 | Suggestion bubble | `suggest_bubble` | on | off: highlight only, the suggestion appears as a tooltip |
+| Ghost colour | `ghost_color` | `theme` | `theme` (the theme's colour), `white`, `lavender`, `sky`, `rose`, `peach`, `lemon`, `slate` or `night` |
+| Ghost size | `ghost_size` | `s` | `s` (small), `m` (medium) or `l` (large) |
+| Ghost motion | `ghost_motion` | `lively` | `lively` (walks and reacts), `calm` (reacts only) or `off` (stays still) |
+| Score colour | `ghost_score_color` | on | red for a weak prompt, green for a strong one |
+| Ghost position | `ghost_corner` | `left` | `left` or `right`: the input box's top corner it starts from |
 | Predictive text | `complete_mode` | `ai` | `off`, `local` (free, offline) or `ai` (local + AI) |
 | Next-prompt suggestions | `next_suggest` | on | after each answer, 1–3 short suggestions for your next prompt (`api` mode); sends the end of the conversation |
 | Finding notes | `vault_finder` | `local` | `local`: local search only (no AI call); `ai`: local search + one cheap AI pick when the local result is unsure |
@@ -408,6 +421,7 @@ prints the time of every input search as a `[find]` line.
 | File | Responsibility |
 |---|---|
 | `app.py` | the interface: panel, ghost figure, settings, tray icon, entry point |
+| `ghost.py`, `ghostpreview.py` | the ghost: pixel art, colours, moves and the Settings preview |
 | `tracker.py`, `winevents.py`, `winutil.py` | following the Claude and ChatGPT windows and input box (UI Automation) |
 | `analyzer.py` | the AI work: scoring, questions, suggestions, rewrite |
 | `providers.py` | the AI providers: Anthropic, OpenAI and OpenAI-compatible endpoints |

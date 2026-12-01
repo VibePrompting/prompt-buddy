@@ -39,9 +39,10 @@ import app  # noqa: E402
 import i18n  # noqa: E402
 
 FAILS: list[str] = []
-PAGES = ("general", "ai", "writing", "vault", "usage")
+PAGES = ("general", "ghost", "ai", "writing", "vault", "usage")
 PLACES = {"ui_lang": "general", "theme_combo": "general", "dark": "general", "glow": "general",
-          "bubble": "general", "mode": "ai", "llm": "ai", "key": "ai", "base_url": "ai",
+          "bubble": "general", "ghost_motion": "ghost", "ghost_score": "ghost", "ghost_corner": "ghost",
+          "ghost_preview": "ghost", "mode": "ai", "llm": "ai", "key": "ai", "base_url": "ai",
           "llm_test": "ai", "llm_status": "ai", "provider": "ai", "jev_key": "ai", "jev_test": "ai",
           "complete": "writing", "next_suggest": "writing", "spelling": "writing",
           "recommend": "writing", "auto_keywords": "writing", "vault": "vault", "vault_log": "vault"}
@@ -66,22 +67,64 @@ def test_layout(qapp) -> None:
     print("Sidebar and pages")
     dlg = new_dialog()
     names = [dlg.nav.item(i).text() for i in range(dlg.nav.count())]
-    check("five categories in order", names == [i18n.t("s_cat_" + p) for p in PAGES], str(names))
-    check("one page per category", dlg.pages.count() == 5)
+    check("six categories in order", names == [i18n.t("s_cat_" + p) for p in PAGES], str(names))
+    check("one page per category", dlg.pages.count() == 6)
     heads = [dlg.page_widget(p).findChild(QLabel, "settingsHead") for p in PAGES]
     check("each page has its name as a header",
           [h.text() if h else None for h in heads] == names, str([h.text() if h else None for h in heads]))
     check("opens on General", dlg.current_page() == "general")
-    dlg.nav.setCurrentRow(2)
-    check("a sidebar row switches the page", dlg.pages.currentIndex() == 2 and dlg.current_page() == "writing")
+    dlg.nav.setCurrentRow(3)
+    check("a sidebar row switches the page", dlg.pages.currentIndex() == 3 and dlg.current_page() == "writing")
     wrong = {a: dlg._page_of(getattr(dlg, a)) for a, p in PLACES.items() if dlg._page_of(getattr(dlg, a)) != p}
     check("every setting is on its category's page", not wrong, str(wrong))
     check("the task models are on the AI page", dlg._page_of(dlg.models["analyze_model"]) == "ai")
 
     i18n.set_language("hu")
     hu = new_dialog()
-    check("Hungarian names", hu.nav.item(0).text() == "Általános", hu.nav.item(0).text())
+    check("Hungarian names", hu.nav.item(0).text() == "Általános" and hu.nav.item(1).text() == "Szellem",
+          hu.nav.item(1).text())
     i18n.set_language("en")
+
+
+def chosen(group) -> str:
+    b = group.checkedButton()
+    return b.property("ghost_id") if b else ""
+
+
+def test_ghost_page(qapp) -> None:
+    print("The Ghost page")
+    cfg = new_cfg()
+    dlg = new_dialog(cfg)
+    buttons = dlg.ghost_colors.buttons() + dlg.ghost_size.buttons() + list(dlg.ghost_try.values())
+    check("every ghost control is on the Ghost page", all(dlg._page_of(b) == "ghost" for b in buttons))
+    check("nine colours, theme first", [b.property("ghost_id") for b in dlg.ghost_colors.buttons()]
+          == list(app.ghost.COLOR_IDS))
+    check("defaults shown", (chosen(dlg.ghost_colors), chosen(dlg.ghost_size), dlg.ghost_motion.currentData(),
+                             dlg.ghost_score.currentData(), dlg.ghost_corner.currentData())
+          == ("theme", "s", "lively", True, "left"))
+    lav = next(b for b in dlg.ghost_colors.buttons() if b.property("ghost_id") == "lavender")
+    lav.click()
+    check("a colour updates the preview", dlg.ghost_preview._settings["color"] == "lavender")
+    next(b for b in dlg.ghost_size.buttons() if b.property("ghost_id") == "m").click()
+    dlg.ghost_motion.setCurrentIndex(dlg.ghost_motion.findData("calm"))
+    dlg.ghost_score.setCurrentIndex(dlg.ghost_score.findData(False))
+    dlg.ghost_corner.setCurrentIndex(dlg.ghost_corner.findData("right"))
+    check("the preview follows every choice", dlg.ghost_preview._settings ==
+          {"color": "lavender", "size": "m", "motion": "calm", "score_color": False, "corner": "right"},
+          str(dlg.ghost_preview._settings))
+    dlg.ghost_try["flip"].click()
+    check("the Flip button plays it in the preview", dlg.ghost_preview._brain.action == "flip")
+    dlg._save()
+    saved = {k: cfg.get(k) for k in ("ghost_color", "ghost_size", "ghost_motion", "ghost_score_color",
+                                     "ghost_corner")}
+    check("saved", saved == {"ghost_color": "lavender", "ghost_size": "m", "ghost_motion": "calm",
+                             "ghost_score_color": False, "ghost_corner": "right"}, str(saved))
+    again = new_dialog(cfg)
+    check("reopened: kept", (chosen(again.ghost_colors), chosen(again.ghost_size),
+                             again.ghost_motion.currentData(), again.ghost_score.currentData(),
+                             again.ghost_corner.currentData()) == ("lavender", "m", "calm", False, "right"))
+    bad = new_dialog(new_cfg(ghost_color="red", ghost_size="xl"))
+    check("a wrong value shows the default", (chosen(bad.ghost_colors), chosen(bad.ghost_size)) == ("theme", "s"))
 
 
 def test_advanced_and_size(qapp) -> None:
@@ -378,6 +421,7 @@ def main() -> int:
     qapp = QApplication.instance() or QApplication([])
     i18n.set_language("en")
     test_layout(qapp)
+    test_ghost_page(qapp)
     test_advanced_and_size(qapp)
     test_cancel(qapp)
     test_fits_minimum(qapp)

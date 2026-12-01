@@ -280,8 +280,15 @@ def test_switch(app, pb) -> None:
               panel.height() - pb.PANEL_PAD - 1, str(panel.card.geometry()))
         speech = theme.current()["guided"]["speech"]
         check(f"{theme_id}: the step is in place", (panel.guide.parent() is panel.speech) == speech)
+        check(f"{theme_id}: no ghost inside the card (the ghost window sits on it)",
+              not panel.perch.isVisibleTo(panel) and not panel.head_mark.isVisibleTo(panel))
+        top_left = panel.card.mapToGlobal(pb.QPoint(0, 0))
+        anchor = panel.card_anchor()
+        check(f"{theme_id}: the ghost's anchor is the card's top edge, 16 px in",
+              anchor[2] == top_left.y() and anchor[0] + 10 == top_left.x() + 16, str(anchor))
         if speech:
-            check("the ghost is not cut off", panel.perch.y() >= 0, str(panel.perch.y()))
+            check("the speech bubble keeps its room above the card", panel.card.y() >= pb.PERCH_TOP - 1,
+                  str(panel.card.y()))
     panel.apply_theme("classic")
     panel._do_relayout()
     check("back to the button row", not panel._guided and panel.bottom.isVisibleTo(panel)
