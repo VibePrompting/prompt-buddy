@@ -232,22 +232,6 @@ Szabadon szerkesztheted; az app a meglévő bejegyzéseket soha nem írja felül
 - kulcsszavak: obsidian; mentsd el; vault; jegyzet; exportáld; second brain; brain dump; note
 - forrás: kézi
 
-## anthropic-skills:nbo-automation
-- típus: skill
-- felület: mind
-- mikor: Excel-makrós (VBA) automatizáláshoz és bővítmények (xlam) írásához, javításához.
-- when: For Excel macro (VBA) automation and writing or fixing add-ins (xlam).
-- kulcsszavak: makró; vba; xlam; excel bővítmény; macro; add-in
-- forrás: kézi
-
-## anthropic-skills:ax2009-po-rogzites
-- típus: skill
-- felület: mind
-- mikor: Beszerzési rendelés rögzítéséhez egy ERP-rendszerben (AX2009).
-- when: To enter a purchase order in an ERP system (AX2009).
-- kulcsszavak: ax2009; erp; beszerzési rendelés; purchase order; rendelés rögzítés
-- forrás: kézi
-
 ## anthropic-skills:morning
 - típus: skill
 - felület: mind
