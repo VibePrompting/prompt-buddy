@@ -38,9 +38,10 @@ COMPOSER_CLASS = "rounded-composer"   # Tailwind class of the input box
 SESSION_SUFFIX = ", rename session"   # end of the name of the conversation-title button in the header
 PROJECT_REFRESH_S = 5.0               # the active project's name is read less often (tree walk)
 POLL_S = 0.05            # window position (about 20 Hz; cheap Win32 call)
-REFIND_S = 1.0           # refreshing the input box position (UIA)
-EMPTY_TREE_RETRY_S = 3.0
-HEAVY_RETRY_S = 15.0     # in an expensive tree (VS Code) the missing box is searched less often
+REFIND_S = 1.0           # searching a cheap tree again for a new input (UIA)
+MEASURE_S = 0.2          # measuring the found box's position (one cheap UIA call)
+PRUNE_S = 30.0           # closed windows leave the caches this often
+ERROR_LIMIT = 3          # loop errors in a row before everything is reset
 FOCUS_POLL_S = 0.2       # watching the focused Claude box (= the active chat)
 
 
@@ -57,8 +58,8 @@ class Target:
     box_class: str
     title_contains: str = ""      # for a browser: only a tab with this in its title counts
     reads_project: bool = False   # the project name can be read from the header's breadcrumb
-    # a full input search is expensive in big trees (VS Code: 6000+ items, ~4 s): there we only
-    # search again if the element found has disappeared; otherwise we just update its position
+    # None: no regular re-search, only when the input has gone (big trees: VS Code 5000+ items,
+    # chatgpt.com on any browser tab); otherwise the input is searched again every refind_s
     refind_s: float | None = REFIND_S
     search_depth: int = 40
     assistant: str = "Claude"     # whom the prompt goes to (shown in the panel's texts)
@@ -105,7 +106,7 @@ TARGETS: tuple[Target, ...] = (
     # 2026-11-18 UIA probe (Chrome): the same input and box as the desktop app. A named chat's
     # tab title is only the chat's name ("Advertising … - Google Chrome"), so any browser tab
     # that is not claude.ai counts: the panel shows only where ChatGPT's box is found, and the
-    # search runs rarely (on switching to the window, then at most every HEAVY_RETRY_S).
+    # search runs rarely (on switching to the window, then on the window's back-off).
     Target("chatgpt.com", BROWSERS, CHATGPT_INPUT_CLASS, CHATGPT_BOX_CLASS,
            assistant="ChatGPT", box_required=True, refind_s=None,
            conv_class=CHATGPT_CONV_CLASS, busy_names=CHATGPT_BUSY),
@@ -228,7 +229,68 @@ def retarget(fg: int, hwnd: int, current: Target | None) -> Target | None:
     return t
 
 
-SIDEBAR_MARGIN = 80          # px: texts further left than the input are the sidebar
+def find_log_line(target: str, seconds: float, found: bool, edits: int) -> str:
+    """One --debug line per input search (edits = Edit candidates; -1 = the walk fallback ran)."""
+    return f"[find] {target}: {seconds:.2f}s found={found} edits={edits}"
+
+
+def back_to_foreground(fg: int, hwnd: int, prev_fg: int, title: str, prev_title: str) -> bool:
+    """The tracked window is in the foreground again after another app, or its title changed
+    (a tab switch in the same browser window): it deserves an attempt despite its back-off."""
+    return fg == hwnd and (prev_fg != fg or title != prev_title)
+
+
+def on_loop_error(streak: int, limit: int = ERROR_LIMIT) -> tuple[int, bool]:
+    """-> (new streak, full reset?). A single error (an element that vanished mid-call) only drops
+    the current input; only `limit` errors in a row reset the window and the state."""
+    streak += 1
+    return (0, True) if streak >= limit else (streak, False)
+
+
+def prune_found(found: dict[int, tuple], alive) -> None:
+    """Drops closed windows from the found-input cache (in place)."""
+    for h in [h for h in found if not alive(h)]:
+        del found[h]
+
+
+class Backoff:
+    """When to search a window again that has not yielded an input: 3 → 6 → 12 → … at most 60 s.
+    A wide target (any browser tab may be chatgpt.com) then costs almost nothing on tabs that never
+    have an input. Coming to the foreground gives one immediate attempt (the user may have just
+    opened the chat), keeping the failure count."""
+
+    STEPS = (3.0, 6.0, 12.0, 24.0, 48.0, 60.0)
+
+    def __init__(self) -> None:
+        self._next: dict[int, float] = {}
+        self._fails: dict[int, int] = {}
+
+    def due(self, hwnd: int, now: float) -> bool:
+        return now >= self._next.get(hwnd, 0.0)
+
+    def failed(self, hwnd: int, now: float) -> None:
+        n = self._fails.get(hwnd, 0) + 1
+        self._fails[hwnd] = n
+        self._next[hwnd] = now + self.STEPS[min(n, len(self.STEPS)) - 1]
+
+    def succeeded(self, hwnd: int) -> None:
+        self._next.pop(hwnd, None)
+        self._fails.pop(hwnd, None)
+
+    def foreground(self, hwnd: int, now: float) -> None:
+        self._next[hwnd] = now
+
+    def soon(self, hwnd: int, now: float, delay: float) -> None:
+        self._next[hwnd] = now + delay
+
+    def prune(self, alive) -> None:
+        for h in [h for h in self._next if not alive(h)]:
+            self.succeeded(h)
+        for h in [h for h in self._fails if not alive(h)]:
+            self._fails.pop(h, None)
+
+
+SIDEBAR_MARGIN = 80         # px: texts further left than the input are the sidebar
 CONV_POLL_S = 1.0            # reading the end of the conversation at most this often
 LIST_KIDS = 8                # an element with more children than this is a list (of messages): step in
 CONV_MAX_CALLS = 60          # at most this many UIA queries per read (Claude Code's chat has 6000+ items)
@@ -251,12 +313,49 @@ def _conv_scope(inp, target: Target):
     return last if not target.conv_class else None
 
 
+def _uia():
+    """The comtypes IUIAutomation instance. `_AutomationClient` is an internal name of the
+    uiautomation package (2.0.29), so this is the only place that touches it."""
+    import uiautomation.uiautomation as _u
+    return _u._AutomationClient.instance().IUIAutomation
+
+
+def _find_all(win, control_type: int) -> list[tuple[object, str, str]]:
+    """All elements of `control_type` under the window, as (element, class, name), in one native
+    call with class and name cached. The uiautomation Compare search asks every element over COM
+    one by one (2026-11-25: VS Code 23.3 s → 0.18 s, Claude desktop 2.1 s → 0.08 s)."""
+    uia = _uia()
+    req = uia.CreateCacheRequest()
+    for prop in (auto.PropertyId.ClassNameProperty, auto.PropertyId.NameProperty):
+        req.AddProperty(prop)
+    cond = uia.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, control_type)
+    return [(e, e.CachedClassName or "", e.CachedName or "")
+            for e in _elements(win.Element.FindAllBuildCache(_TREE_DESCENDANTS, cond, req))]
+
+
+def pick_input(cands: list[tuple[object, str, str]], target: Target, has_box) -> object | None:
+    """The first element (tree order) whose class contains the target's input class, and, where
+    the target requires it, that sits inside the input box (`has_box(element)`)."""
+    for el, cls, _name in cands:
+        if cls and target.input_class in cls and (not target.box_required or has_box(el)):
+            return el
+    return None
+
+
+def pick_session_button(cands: list[tuple[object, str, str]]) -> object | None:
+    """The conversation-title button ("<title>, rename session") among the buttons."""
+    return next((el for el, _cls, name in cands if name.endswith(SESSION_SUFFIX)), None)
+
+
+def _wrap(el):
+    return auto.Control.CreateControlFromElement(el)
+
+
 def _uia_query():
     """(cache request: name, type, rect; "has a name" condition; true condition) for one read.
     One FindAllBuildCache call returns many elements with these already fetched: about 20× faster
     than asking each element (2026-11-19: Claude desktop 0.96 s → 0.10 s)."""
-    import uiautomation.uiautomation as _u
-    uia = _u._AutomationClient.instance().IUIAutomation
+    uia = _uia()
     req = uia.CreateCacheRequest()
     for prop in (auto.PropertyId.NameProperty, auto.PropertyId.ControlTypeProperty,
                  auto.PropertyId.BoundingRectangleProperty):
@@ -267,8 +366,7 @@ def _uia_query():
 
 def _name_condition(names: tuple[str, ...]):
     """UIA condition: the element's name is one of `names` (None if there are none)."""
-    import uiautomation.uiautomation as _u
-    uia = _u._AutomationClient.instance().IUIAutomation
+    uia = _uia()
     cond = None
     for n in names:
         c = uia.CreatePropertyCondition(auto.PropertyId.NameProperty, n)
@@ -373,8 +471,9 @@ class ClaudeTracker(QThread):
     delivered = Signal(bool, str)   # (success, message)
     conversation = Signal(str, str, bool)   # (window key, end of the conversation, still answering)
 
-    def __init__(self, own_pid: int):
+    def __init__(self, own_pid: int, debug: bool = False):
         super().__init__()
+        self._debug = debug
         self._own_pid = own_pid
         self._running = True
         self._measured_win = None
@@ -434,6 +533,18 @@ class ClaudeTracker(QThread):
     # -- search ---------------------------------------------------------
     @staticmethod
     def _find_input(win, target: Target):
+        """-> (input or None, number of Edit candidates; -1 when the walk fallback ran)."""
+        try:
+            cands = _find_all(win, auto.ControlType.EditControl)
+        except Exception:
+            return ClaudeTracker._find_input_walk(win, target), -1
+        el = pick_input(cands, target,
+                        lambda e: ClaudeTracker._composer_box_ctrl(_wrap(e), target) is not None)
+        return (_wrap(el) if el is not None else None), len(cands)
+
+    @staticmethod
+    def _find_input_walk(win, target: Target):
+        """The old element-by-element search: only a fallback if the native call fails."""
         ctrl = win.EditControl(searchDepth=target.search_depth,
                                Compare=lambda c, _d: target.input_class in (c.ClassName or "")
                                and (not target.box_required
@@ -492,10 +603,10 @@ class ClaudeTracker(QThread):
         convenience feature.
         """
         try:
-            btn = win.ButtonControl(searchDepth=40,
-                                    Compare=lambda c, _d: c.Name.endswith(SESSION_SUFFIX))
-            if not btn.Exists(0, 0):
+            el = pick_session_button(_find_all(win, auto.ControlType.ButtonControl))
+            if el is None:
                 return ""
+            btn = _wrap(el)
             b = btn.BoundingRectangle
             scope = btn
             for _ in range(3):
@@ -548,6 +659,9 @@ class ClaudeTracker(QThread):
             hwnd = 0
             target: Target | None = None
             found: dict[int, tuple] = {}     # hwnd -> (inp, box): no new search when switching back
+            backoff = Backoff()
+            streak, last_prune = 0, 0.0
+            prev_fg, prev_title = 0, ""
             last_find = last_measure = last_project = last_focus = 0.0
             next_conv = 0.0
             last_state = State()
@@ -555,6 +669,10 @@ class ClaudeTracker(QThread):
             while self._running:
                 now = time.time()
                 try:
+                    if now - last_prune > PRUNE_S:
+                        last_prune = now
+                        prune_found(found, user32.IsWindow)
+                        backoff.prune(user32.IsWindow)
                     # 1) switch to the supported window that came to the foreground (our own panel does not count)
                     fg = user32.GetForegroundWindow()
                     if fg and _pid_of(fg) != self._own_pid:
@@ -566,7 +684,14 @@ class ClaudeTracker(QThread):
                             inp, box = found.pop(fg, (None, None))
                             input_rect, self._measured_win, self._project = None, None, ""
                             last_find, last_project = 0.0, 0.0
+                            backoff.foreground(fg, now)
                             self._force_measure = True
+                        # the same window back from another app, or a tab switch inside it
+                        # (retarget sees no switch then): one immediate attempt too
+                        title = _title_of(fg) if fg == hwnd else ""
+                        if hwnd and back_to_foreground(fg, hwnd, prev_fg, title, prev_title):
+                            backoff.foreground(hwnd, now)
+                        prev_fg, prev_title = fg, title
                     if win is not None and not user32.IsWindow(hwnd):
                         found.pop(hwnd, None)
                         win = inp = box = input_rect = target = None
@@ -584,19 +709,27 @@ class ClaudeTracker(QThread):
                             if f is not None and (inp is None or not auto.ControlsAreSame(f, inp)):
                                 inp, box = f, self._composer_box_ctrl(f, target)
                                 last_find = now
+                                backoff.succeeded(hwnd)
                                 self._force_measure = True
-                        # 2) input search: repeated while the input is missing (less often in an expensive tree),
+                        # 2) input search: while the input is missing, on the window's back-off;
                         #    regularly in a cheap tree (Claude builds a new element for a new chat)
-                        retry = EMPTY_TREE_RETRY_S if target.refind_s is not None else HEAVY_RETRY_S
-                        if (inp is None and now - last_find > retry) or \
+                        if (inp is None and backoff.due(hwnd, now)) or \
                                 (inp is not None and target.refind_s is not None
                                  and now - last_find > target.refind_s):
                             last_find = now
-                            inp = self._find_input(win, target)
+                            t0 = time.perf_counter()
+                            inp, n = self._find_input(win, target)
+                            if self._debug:
+                                print(find_log_line(target.name, time.perf_counter() - t0,
+                                                    inp is not None, n), flush=True)
                             box = self._composer_box_ctrl(inp, target) if inp is not None else None
+                            if inp is None:
+                                backoff.failed(hwnd, now)
+                            else:
+                                backoff.succeeded(hwnd)
                             self._force_measure = True
                         # 3) updating the found box's position (cheap)
-                        if inp is not None and (self._force_measure or now - last_measure > REFIND_S):
+                        if inp is not None and (self._force_measure or now - last_measure > MEASURE_S):
                             last_measure = now
                             self._force_measure = False
                             input_rect = self._box_rect(inp, box)
@@ -606,7 +739,7 @@ class ClaudeTracker(QThread):
                                 seen = self._input_at(inp, hwnd, target)
                                 if seen is False:
                                     input_rect = None
-                                    last_find = now - HEAVY_RETRY_S + 2.0   # search again in 2 s
+                                    backoff.soon(hwnd, now, 2.0)            # search again in 2 s
                                 elif seen is not None and not auto.ControlsAreSame(seen, inp):
                                     inp, box = seen, self._composer_box_ctrl(seen, target)
                                     input_rect = self._box_rect(inp, box)
@@ -624,12 +757,20 @@ class ClaudeTracker(QThread):
                             if res is not None:
                                 self.conversation.emit(f"{target.name}:{hwnd}", res[0], res[1])
                     state = self._state(hwnd, input_rect, target)
+                    streak = 0
                 except Exception:
-                    # the UI restarted / the element was lost: search again
-                    found.pop(hwnd, None)
-                    win = inp = box = input_rect = target = None
-                    hwnd = 0
-                    state = State()
+                    # the element was lost: search for the input again; only repeated errors (the UI
+                    # restarted) drop the window too. Other windows' cached inputs stay.
+                    streak, full = on_loop_error(streak)
+                    inp = box = input_rect = None
+                    if full:
+                        found.pop(hwnd, None)
+                        win = target = None
+                        hwnd = 0
+                    try:
+                        state = self._state(hwnd, None, target)
+                    except Exception:
+                        state = State()
                 if state != last_state:
                     last_state = state
                     self.changed.emit(state)

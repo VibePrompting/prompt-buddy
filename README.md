@@ -395,6 +395,9 @@ Get-ChildItem tests\test_*.py | ForEach-Object { python $_.FullName; if ($LASTEX
 
 The `tests/compare_*.py` and `tests/live_*.py` scripts use the **real** API or a running Claude
 window and can cost money. They are not part of the automatic test suite.
+`python tests/live_tracker_find.py` compares the input search's speed with the old method on
+every open AI window and only reads the screen (no cost). Started with `--debug`, Prompt Buddy
+prints the time of every input search as a `[find]` line.
 
 ## Known limitations
 
