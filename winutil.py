@@ -45,6 +45,7 @@ CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
 KEYEVENTF_KEYUP = 0x0002
 VK_CONTROL, VK_RETURN, VK_A, VK_V = 0x11, 0x0D, 0x41, 0x56
+VK_END, VK_HOME = 0x23, 0x24
 
 
 def _open_clipboard(retries: int = 10) -> bool:
@@ -95,6 +96,11 @@ def clipboard_set_text(text: str) -> None:
             raise RuntimeError("SetClipboardData sikertelen.")
     finally:
         user32.CloseClipboard()
+
+
+def set_foreground(hwnd: int) -> None:
+    """Makes one of our own windows the active one (right after a click on it Windows allows this)."""
+    user32.SetForegroundWindow(wintypes.HWND(hwnd))
 
 
 def key_combo(*vks: int) -> None:

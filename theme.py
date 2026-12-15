@@ -132,6 +132,8 @@ THEMES: dict[str, dict] = {
     "talking_ghost": _light_card(
         glow_min=0, glow_max=200, guided=_guided(**_SPEECH_GUIDE),
     ),
+    # Nothing on the input box: the ghost, its menu and a small card above it (see DISCREET)
+    "ghost_only": _light_card(**_TOOLBAR, glow_min=50, glow_max=90),
     # The earlier look: blue-purple glass, the score's colour follows its value
     "classic": {
         **_TOOLBAR,
@@ -296,6 +298,7 @@ DARK: dict[str, dict] = {
         guided=_guided(**{**_DARK_GUIDE, **_FRAME_GUIDE, "inset_bg": "#171c28"})),
     "talking_ghost": _light_card(**_DARK_CARD, guided=_guided(**{
         **_DARK_GUIDE, **_SPEECH_GUIDE, "x_text": "#dfe5f2"})),
+    "ghost_only": _light_card(**{**_DARK_CARD, **_TOOLBAR, "glow_min": 40, "glow_max": 80}),
     "butter_paper": {
         **THEMES["butter_paper"],
         "card_bg": "rgba(32, 31, 24, 250)", "card_border": "rgba(255, 255, 235, 60)",
@@ -321,7 +324,10 @@ DARK: dict[str, dict] = {
 
 # they appear in this order in the settings
 ORDER = ("clean_card", "dawn_frame", "talking_ghost",
-         "dawn_glass", "butter_paper", "dawn_accent", "classic")
+         "dawn_glass", "butter_paper", "dawn_accent", "classic", "ghost_only")
+
+# appearances that show no panel on the input box. "ghost": the user types into the app's own field
+DISCREET = {"ghost_only": "ghost"}
 
 _current = DEFAULT
 _dark = False
@@ -340,6 +346,11 @@ def set_current(theme_id: object) -> str:
 
 def current_id() -> str:
     return _current
+
+
+def discreet() -> str:
+    """How the current appearance hides the panel ("" = it does not)."""
+    return DISCREET.get(_current, "")
 
 
 def set_dark(on: object) -> None:

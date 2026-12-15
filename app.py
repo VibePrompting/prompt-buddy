@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, Q
 import analyzer
 import completer
 import config
+import fieldreader
 import ghost
 import guide
 import history
@@ -53,13 +54,14 @@ import vault
 import vault_reader
 from flowlayout import FlowLayout
 from glass import CardFrame, EdgeGlow, GhostMark, Toast, fade_in, glow_effect, paint_ghost
+from fixlist import FixList
 from ghostpreview import GhostPreview
 from guidecard import GuideBar, ScoreChip, SpeechBubble
 from i18n import t
 from scoreview import ScoreView
 from tracker import ClaudeTracker, State, assistant_of, frame_rect, project_input, window_rect
 from winevents import WindowWatcher
-from winutil import reduced_motion
+from winutil import reduced_motion, set_foreground
 
 PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
@@ -146,6 +148,10 @@ COMPLETE_MIN_CHARS = 8       # no AI continuation below this much text
 DOUBLE_TAB_S = 0.4           # two Tabs within this = accept the whole suggestion
 SUGGEST_MAX = 10             # the Saved tab suggests this many related prompts for the current one
 GUIDE_SETTLE_MS = 120        # while typing the step bar waits this long, so it does not flicker
+VIEWS = ("fixes", "questions", "score", "rewrite", "saved")   # the cards of "Ghost only"
+CARD_MAX_W = 460             # their width (less on a narrow input box)
+GONE_S = 10                  # a text that left the field counts as sent if the chat shows it within this
+MENU_REOPEN_S = 0.25         # the click that closes the ghost's menu must not open it again
 PERCH_SIZE = 30              # size of the ghost sitting on top of the card
 PERCH_TOP = 32               # the panel's top edge sits above it, so the ghost is not cut off
 
@@ -680,6 +686,14 @@ class SettingsDialog(QDialog):
     def _page_general(self, form: QFormLayout, _col) -> None:
         form.addRow(t("ui_lang"), self.ui_lang)
         form.addRow(t("s_theme"), self.theme_combo)
+        self.ghost_only_note = QLabel(t("s_ghost_only_note"), objectName="hint")
+        self.ghost_only_note.setWordWrap(True)
+        form.addRow(self.ghost_only_note)
+
+        def show_note() -> None:
+            self.ghost_only_note.setVisible(self.theme_combo.currentData() == "ghost_only")
+        self.theme_combo.currentIndexChanged.connect(lambda _i: show_note())
+        show_note()
         form.addRow(t("s_dark"), self.dark)
         form.addRow(t("s_glow"), self.glow)
         form.addRow(t("s_bubble"), self.bubble)
@@ -1218,6 +1232,9 @@ class InputPanel(QWidget):
     thinking = Signal(bool)         # a scoring call is running: the ghost's thought cloud
     empty_submit = Signal()         # Ctrl+Enter / Esc on an empty box: the ghost freaks out
     visible_changed = Signal(bool)  # the panel was shown or hidden: the ghost moves box ↔ card
+    replace_field = Signal(object)  # "Ghost only": a change for the app's own field (fieldreader.Replace)
+    want_card = Signal()            # "Ghost only": show the card above the ghost
+    notice = Signal(str)            # "Ghost only": a message while no card is open
     settings_saved = Signal()       # the ⚙ window closed (next-prompt suggestions: switch, key)
 
     def __init__(self, deliver, cfg: dict) -> None:
@@ -1261,6 +1278,18 @@ class InputPanel(QWidget):
         self._busy = False                     # guided card: analysis running
         self._score_open = False               # guided card: the bars are expanded
         self._guide_key: tuple | None = None   # the step drawn (re-measured only on change)
+        # "Ghost only": the hidden editor mirrors the app's own field (set_field)
+        self._discreet = ""                    # theme.discreet() of the layout in use
+        self._view = ""                        # the open card: one of VIEWS ("" = none)
+        self._field_key = ""                   # which window's field the mirror shows
+        self._asked = False                    # the menu was opened for this text: the expensive round may run
+        self._applying = None                  # what to do once the running change is in the field
+        self._to_append: list[str] = []        # answer sentences waiting for their turn
+        self._stash = ""                       # the editor's own draft while the mirror uses the editor
+        self._improved_for = ""                # the text the finished rewrite belongs to
+        self._gone: dict | None = None         # the text that left the field: sent or deleted?
+        self._gone_timer = QTimer(self, singleShot=True)
+        self._gone_timer.timeout.connect(lambda: self._settle_gone(sent=False))
         self._draft: list[str] = []            # multiple-choice question: the selection before Done
         self._answer_jobs: list[dict] = []     # answers being turned into sentences
         threading.Thread(target=self.vocab.build, args=(cfg["vault_path"],), daemon=True).start()
@@ -1432,6 +1461,18 @@ class InputPanel(QWidget):
         self.pv_row.hide()
         ph.addWidget(self.pv_row)
 
+        self.fix_list = FixList()              # "Ghost only": the suggestions as a list
+        self.fix_list.accepted.connect(
+            lambda i: self._accept_edit(self._edits[i]) if i < len(self._edits) else None)
+        self.fix_list.rejected.connect(
+            lambda i: self._reject_edit(self._edits[i]) if i < len(self._edits) else None)
+        self.fix_list.hide()
+        ph.addWidget(self.fix_list)
+        self.answers_btn = QPushButton(objectName="primary")
+        self.answers_btn.clicked.connect(self._add_answers)
+        self.answers_btn.hide()
+        ph.addWidget(self.answers_btn, 0, Qt.AlignLeft)
+
         # next-prompt suggestions: above the empty editor (Tab: the first, Alt+1…3: the chosen one)
         self.sugg_box = QWidget(objectName="suggBox")
         sb = QVBoxLayout(self.sugg_box)
@@ -1579,6 +1620,7 @@ class InputPanel(QWidget):
         self.edit.setPlaceholderText(t("placeholder", hint=t("hint", app=self._app())))
         self.use_btn.setText(t("use_it"))
         self.keep_btn.setText(t("keep_orig"))
+        self.answers_btn.setText(t("gm_add_answers"))
         self.search.setPlaceholderText(t("search_ph"))
         self.rewrite_btn.setText(t("rewrite"))
         self.rewrite_btn.setToolTip(t("rewrite_tip"))
@@ -1611,8 +1653,11 @@ class InputPanel(QWidget):
     # -- size -----------------------------------------------------------
     def _relayout(self) -> None:
         QTimer.singleShot(0, self._do_relayout)
+        if self._discreet:                  # a card's new rows have their final height only a round later
+            QTimer.singleShot(30, self._do_relayout)
 
     def _do_relayout(self) -> None:
+        self._sync_view()
         self._fit()
         self.resized.emit()
         self._place_tip()          # the highlight may move with the size change
@@ -1657,6 +1702,14 @@ class InputPanel(QWidget):
         h = lay.totalHeightForWidth(w) if lay.hasHeightForWidth() else lay.totalSizeHint().height()
         self.resize(w, max(h, lay.totalMinimumSize().height()))
 
+    def place_card(self, width: int) -> None:
+        """"Ghost only": the card is as wide as asked and as high as its content."""
+        if self._cover != (width, 0):
+            self._cover = (width, 0)
+            self.card.setMinimumHeight(0)
+            self.setFixedWidth(width + 2 * PANEL_PAD)
+            self._fit()
+
     def cover(self, width: int, height: int) -> None:
         """In the default state the card is exactly the size of Claude's box: the text box gets
         whatever room is left after the margins and the button row."""
@@ -1685,8 +1738,9 @@ class InputPanel(QWidget):
         """The theme decides the layout: button row, or guided card (header + one step)."""
         g = theme.current()["guided"]
         self._guided = bool(g)
+        self._set_discreet(theme.discreet())
         self.head.setVisible(self._guided)
-        self.bottom.setVisible(not self._guided)
+        self.bottom.setVisible(not self._guided and not self._discreet)
         self.tip.hide()
         if g:
             self.head_lay.insertWidget(1, self.mode_combo)
@@ -1727,7 +1781,10 @@ class InputPanel(QWidget):
         QTimer.singleShot(0, self._remeasure_cover)
 
     def _remeasure_cover(self) -> None:
-        if self._cover[0]:
+        if self._discreet:
+            self._cover = (0, 0)
+            self.resized.emit()
+        elif self._cover[0]:
             cover, self._cover = self._cover, (0, 0)
             self.cover(*cover)
             self.resized.emit()
@@ -1929,6 +1986,12 @@ class InputPanel(QWidget):
         if self._exit_flushed:
             return
         self._exit_flushed = True
+        if self._discreet == "ghost":          # the mirrored text is still in the app's own field;
+            self._settle_gone(sent=False)      # only the editor's own draft would be lost
+            self._drop_mirror()
+            self._suppress = True
+            self.edit.setPlainText(self._stash)
+            self._suppress = False
         text = self.edit.toPlainText().strip()
         if not text:
             return
@@ -2081,7 +2144,9 @@ class InputPanel(QWidget):
         if len(text) >= self.cfg["min_chars"]:
             self._render_scores(self._scores)   # the old score stays until the re-analysis
             self.timer.start(self.cfg["pause_ms"])
-            self.deep_timer.start(DEEP_PAUSE_MS)
+            self._asked = False                 # "Ghost only": the next opening of the menu asks again
+            if not self._discreet:
+                self.deep_timer.start(DEEP_PAUSE_MS)
         else:
             self.timer.stop()
             self.deep_timer.stop()
@@ -2127,6 +2192,9 @@ class InputPanel(QWidget):
         text = self.edit.toPlainText().strip()
         if len(text) < self.cfg["min_chars"]:
             return
+        if self._discreet and not self._asked:  # every typed prompt passes here: only on request
+            self._deep_pending = False
+            return
         force = force or self._deep_requested or self.cfg["mode"] == "offline"
         self._deep_requested = False
         if self._deep_busy:
@@ -2164,6 +2232,8 @@ class InputPanel(QWidget):
             self._busy = False
             self.score_chip.set_busy(False)
             self._refresh_guide()
+            if self._discreet:
+                self._relayout()                # "Analyzing…" goes, or "no suggestions" comes
         if not self._deep_busy and self._deep_pending:
             force, self._deep_pending, self._deep_force = self._deep_force, False, False
             self._maybe_deep(force)
@@ -2397,6 +2467,9 @@ class InputPanel(QWidget):
         if not self.suggestions_shown() or not 0 <= i < len(self._suggestions):
             return
         item = self._suggestions[i]
+        if self._discreet == "ghost":
+            self._change_field("all", item["text"], lambda: self._field_taken(item["text"], suggestion=True))
+            return
         self._suggestions = []
         for timer in (self.timer, self.deep_timer, self.ctimer):
             timer.stop()
@@ -2530,6 +2603,9 @@ class InputPanel(QWidget):
             sel.cursor, sel.format = QTextCursor(e["cur"]), fmt
             sels.append(sel)
         self.edit.setExtraSelections(sels)
+        if self._discreet == "ghost":
+            self._fill_fix_list()
+            self._relayout()
         self._place_tip()
         self._refresh_guide()
         if hasattr(self, "rec_line"):        # the blue suggestion takes priority for Tab
@@ -2537,7 +2613,7 @@ class InputPanel(QWidget):
 
     def _place_tip(self) -> None:
         """The bubble under the active highlight (above it if it does not fit); for appends at the text's end."""
-        if self._guided or not self._edits or not self.page_help.isVisible() or \
+        if self._guided or self._discreet == "ghost" or not self._edits or not self.page_help.isVisible() or \
                 not self.cfg.get("suggest_bubble", True):
             self.tip.hide()       # with the bubble off: highlight + tooltip (on hover) stay
             return
@@ -2735,6 +2811,10 @@ class InputPanel(QWidget):
             self._append_sentence(analyzer.local_sentence(job["question"], job["answer"]))
 
     def _append_sentence(self, sentence: str) -> None:
+        if self._discreet == "ghost":
+            self._to_append.append(sentence)
+            self._pump_answers()
+            return
         text = self.edit.toPlainText()
         cur = QTextCursor(self.edit.document())
         cur.movePosition(QTextCursor.End)
@@ -2751,6 +2831,16 @@ class InputPanel(QWidget):
         self.score_view.setVisible(self._score_open)
         self._relayout()
 
+    @staticmethod
+    def _combo_menu(menu: QMenu, title: str, combo: QComboBox) -> None:
+        """A drop-down list as a submenu with a tick at the current entry."""
+        sub = menu.addMenu(title)
+        for i in range(combo.count()):
+            act = sub.addAction(combo.itemText(i))
+            act.setCheckable(True)
+            act.setChecked(i == combo.currentIndex())
+            act.triggered.connect(lambda _c=False, n=i: combo.setCurrentIndex(n))
+
     def _build_more_menu(self) -> QMenu:
         """Instead of the button row: everything that is needed less often than the next step."""
         menu = QMenu(self)
@@ -2762,12 +2852,7 @@ class InputPanel(QWidget):
                        lambda: self._show_tab(0 if self._tab == 1 else 1))
         if self._project:
             menu.addAction(self.proj_btn.text(), self._open_project_card)
-        levels = menu.addMenu(t("g_level"))
-        for i in range(self.level_combo.count()):
-            act = levels.addAction(self.level_combo.itemText(i))
-            act.setCheckable(True)
-            act.setChecked(i == self.level_combo.currentIndex())
-            act.triggered.connect(lambda _c=False, n=i: self.level_combo.setCurrentIndex(n))
+        self._combo_menu(menu, t("g_level"), self.level_combo)
         if self._filled:
             filled = menu.addMenu(t("g_filled"))
             for f in self._filled:
@@ -2804,7 +2889,7 @@ class InputPanel(QWidget):
     def _complete_on_text(self) -> None:
         """On every text change: if typing follows the ghost, the ghost shrinks; otherwise an
         immediate local word completion, and after a short pause an AI continuation."""
-        mode = self.cfg.get("complete_mode", "ai")
+        mode = "off" if self._discreet == "ghost" else self.cfg.get("complete_mode", "ai")
         text = self.edit.toPlainText()
         self.ctimer.stop()
         self._cseq += 1                        # the result of the running AI request is stale
@@ -2928,9 +3013,13 @@ class InputPanel(QWidget):
         rec, self._rec = self._rec, None
         if rec is None:
             return
+        prefix = recommender.insert_text("", rec, rec.surface, self._lang or "")
+        if self._discreet == "ghost":
+            self._rec = rec                    # it stays until the insertion succeeds
+            self._change_field("prepend", prefix, lambda: self._rec_inserted(rec))
+            return
         self._rec_skip.add(rec.id)
         self._rec_done = True
-        prefix = recommender.insert_text("", rec, rec.surface, self._lang or "")
         cur = QTextCursor(self.edit.document())
         cur.movePosition(QTextCursor.Start)
         cur.insertText(prefix)
@@ -2947,6 +3036,9 @@ class InputPanel(QWidget):
     def _accept_edit(self, e: dict) -> None:
         """Replaces with the stored cursor, so Ctrl+Z undoes it, and exactly the highlighted
         instance is replaced even if the same text occurs several times."""
+        if self._discreet == "ghost":
+            self._accept_in_field(e)
+            return
         if e in self._edits:
             self._edits.remove(e)
         if not self._edit_valid(e):
@@ -3234,6 +3326,7 @@ class InputPanel(QWidget):
             self._set_status(f"⚠ {err}")
             return
         self._improved, self._after = res["text"], res["after"]
+        self._improved_for = self.edit.toPlainText().strip()
         rewrite = {
             "text": res["text"], "answers": dict(self._answers),
             "score_after": res["after"]["score"] if res["after"] else None,
@@ -3266,9 +3359,15 @@ class InputPanel(QWidget):
 
     def _reject_improved(self) -> None:
         self._mark_rewrite(False)
+        self._improved_for = ""
         self._hide_preview()
+        if self._discreet == "ghost":
+            self.hide()
 
     def _use_improved(self) -> None:
+        if self._discreet == "ghost":
+            self._use_in_field()
+            return
         self._mark_rewrite(True)
         after = self._after
         self._suppress = True
@@ -3289,6 +3388,308 @@ class InputPanel(QWidget):
             self._render_scores(self._scores)   # back to the before state (relayouts)
             self._render_guide()
 
+    # -- "Ghost only": the app's own field, mirrored in the hidden editor -----------------
+    def _set_discreet(self, kind: str) -> None:
+        """Into or out of "Ghost only": the editor's own draft is put aside and comes back."""
+        if kind == self._discreet:
+            return
+        was, self._discreet = self._discreet, kind
+        self._asked = False
+        if kind == "ghost":
+            self._stash = self.edit.toPlainText()
+            self._session = None
+            self._put_mirror("")
+        elif was == "ghost":
+            self._settle_gone(sent=False)
+            self._drop_mirror()
+            self._view = ""
+            stash, self._stash = self._stash, ""
+            for w in (self.fix_list, self.answers_btn, self.page_saved):
+                w.hide()
+            for w in (self.page_help, self.edit):
+                w.show()
+            if stash:
+                self.edit.setPlainText(stash)   # analysed again, like typed text
+            self.fb_bar.setVisible(bool(self._pending))
+            self._render_suggestions()
+
+    def _put_mirror(self, text: str) -> None:
+        self._suppress = True
+        self.edit.setPlainText(text)
+        self._suppress = False
+        if not text:
+            self.timer.stop()
+            self.deep_timer.stop()
+            self._seq += 1
+            self._reset_suggestions()
+
+    def _drop_mirror(self) -> None:
+        self._session = None
+        self._applying, self._to_append = None, []
+        self._field_key = ""
+        self._put_mirror("")
+
+    def set_field(self, key: str, text: str) -> None:
+        """The text in the app's own field (from the tracker, whenever it changes)."""
+        if self._discreet != "ghost":
+            return
+        if key != self._field_key:              # another window: its own prompt
+            self._settle_gone(sent=False)
+            self._drop_mirror()
+            self._field_key = key
+        old = self.edit.toPlainText()
+        if text == old or self._applying:       # our own change: on_replaced brings the result
+            return
+        if not text.strip() and old.strip() and self._session is not None:
+            # sent or deleted? The conversation tells (note_conversation); until then it is kept
+            self._settle_gone(sent=False)
+            self._log(journal.add_answers, self._session, self._answers)
+            self._gone = {"text": old.strip(), "session": self._session, "scores": self._scores}
+            self._session = None
+            self._gone_timer.start(GONE_S * 1000)
+        self.edit.setPlainText(text)            # → _on_text, as if it were typed
+        if self._view != "saved" and self.isVisible():
+            self.hide()                         # the card belonged to the earlier text
+
+    def note_conversation(self, tail: str) -> None:
+        """The end of the conversation: does it show the text that has just left the field?"""
+        if self._gone and " ".join(self._gone["text"].split())[-80:] in " ".join(tail.split()):
+            self._settle_gone(sent=True)
+
+    def _settle_gone(self, sent: bool) -> None:
+        gone, self._gone = self._gone, None
+        self._gone_timer.stop()
+        if not gone:
+            return
+        s, text = gone["session"], gone["text"]
+        s.update(self._session_meta(text))
+        if sent:
+            self.sent.emit(text)
+            self._log(journal.finish, s, "send", text, gone["scores"])
+            self.vocab.add_text(text)
+            self.learner.refresh()
+            self._vault_log(s)
+            self.set_pending(s)
+        elif s["analyses"]:
+            self._log(journal.finish, s, "abandon", "", None)
+            self._vault_log(s)
+
+    def _change_field(self, op: str, text: str, done, find: str = "") -> None:
+        """One change at a time in the app's own field; `done` runs only if it succeeded."""
+        if self._applying:
+            return
+        self._applying = done
+        self._set_status(t("gm_replacing"))
+        self.replace_field.emit(fieldreader.Replace(self.edit.toPlainText(), op, text, find))
+
+    def on_replaced(self, ok: bool, message: str, text: object) -> None:
+        done, self._applying = self._applying, None
+        if done is None:
+            return
+        self._set_status("")
+        if not ok:
+            self._to_append = []
+            if self.isVisible():
+                self._set_status(message)
+            else:
+                self.notice.emit(message)
+            return
+        if isinstance(text, str):
+            self._adopt(text)
+        done()
+        self._pump_answers()
+
+    def _adopt(self, text: str) -> None:
+        """The field after our own change: the remaining suggestions stay where their text still is."""
+        rest = self._edits
+        self._put_mirror(text)
+        self._update_lang(text)
+        self._edits = []
+        for e in rest:
+            if e["op"] == "append":
+                if e["replace"] not in text:
+                    self._edits.append(e)
+            elif (i := text.find(e["find"])) >= 0:
+                cur = QTextCursor(self.edit.document())
+                cur.setPosition(i)
+                cur.setPosition(i + len(e["find"]), QTextCursor.KeepAnchor)
+                self._edits.append({**e, "cur": cur})
+        self._seq += 1
+        if len(text.strip()) >= self.cfg["min_chars"]:
+            self.timer.start(self.cfg["pause_ms"])      # only the score; questions wait for the menu
+        self._render_fixes()
+
+    def _accept_in_field(self, e: dict) -> None:
+        text = e["replace"]
+        if e["op"] != "replace" and self.edit.toPlainText().strip():
+            text = "\n" + text
+
+        def done() -> None:
+            same = (e["op"], e["find"], e["replace"])
+            self._edits = [x for x in self._edits if (x["op"], x["find"], x["replace"]) != same]
+            if self._deep_text:                # our own change is not a substantive change
+                self._deep_text = (analyzer.apply_edit(self._deep_text, e) or self._deep_text).strip()
+            self._log(journal.add_edit, self._ensure_session(), self._edits_level, e, "elfogadva")
+            self._render_fixes()
+            self.cheer.emit()
+            if not self._edits:
+                self.hide()
+            self._relayout()
+        self._change_field("replace" if e["op"] == "replace" else "append", text, done, e["find"])
+
+    def _use_in_field(self) -> None:
+        improved, after = self._improved, self._after
+
+        def done() -> None:
+            self._mark_rewrite(True)
+            self._improved_for = ""
+            self.timer.stop()                  # the rewrite came with its own score
+            self._hide_preview()
+            self._reset_suggestions(keep_scores=True)
+            self._scores, self._after = after, None
+            self._render_scores(after)
+            self.hide()
+        self._change_field("all", improved, done)
+
+    def _field_taken(self, text: str, suggestion: bool = False) -> None:
+        """A saved prompt or a next-prompt suggestion is in the field."""
+        if suggestion:
+            self._suggestions = []
+            self.timer.stop()                  # nothing runs until the user types (as in the panel)
+            self._session = journal.new_session(self.cfg["mode"])
+            self._session["suggestion"] = {"text": text, "edited": False}
+            self.cheer.emit()
+        else:
+            self._ensure_session()
+        self.hide()
+
+    def _rec_inserted(self, rec) -> None:
+        self._rec_skip.add(rec.id)
+        self._rec, self._rec_done = None, True
+
+    def _add_answers(self) -> None:
+        """The answers as sentences at the end of the prompt, each one once."""
+        for q in self._qs:
+            if _is_answered(q) and not q["mindegy"] and not q.get("added"):
+                q["added"] = True
+                self._commit_answer(q)
+
+    def _pump_answers(self) -> None:
+        """Sentences that became ready together go in as one change."""
+        if self._to_append and not self._applying and not self._answer_jobs:
+            text, self._to_append = " ".join(self._to_append), []
+            old = self.edit.toPlainText()
+            self._change_field("append", ("" if not old or old[-1].isspace() else " ") + text, self._relayout)
+
+    # -- "Ghost only": the menu and the card above the ghost ---------------------------------
+    def build_ghost_menu(self) -> QMenu:
+        """Everything the panel's buttons do. Opening it asks for the questions and suggestions."""
+        has = bool(self.edit.toPlainText().strip())
+        self._refresh_modes()                   # the modes can be edited in Obsidian
+        self._asked = True
+        self._maybe_deep()
+        menu = QMenu(self)
+        menu.setStyleSheet(theme.menu_sheet(theme.current()))   # not the system's light or dark look
+        menu.setToolTipsVisible(True)
+        if self.suggestions_shown():
+            for i, it in enumerate(self._suggestions):
+                text = it["text"] if len(it["text"]) <= 70 else it["text"][:69] + "…"
+                act = menu.addAction(text.replace("&", "&&"), lambda i=i: self._accept_suggestion(i))
+                act.setToolTip(t("gm_next"))
+            menu.addSeparator()
+
+        def entry(name: str, on: bool, count: int = 0, value: str = "") -> None:
+            label = t("gm_" + name) + (f" ({count})" if count else "") + (f"\t{value}" if value else "")
+            menu.addAction(label, lambda: self.show_view(name)).setEnabled(on)
+        entry("rewrite", has and self.rewrite_btn.isEnabled())
+        entry("fixes", has, len(self._edits))
+        entry("questions", has, sum(1 for q in self._qs if not _is_answered(q)))
+        entry("score", bool(self._scores), value=str(self._scores["score"]) if self._scores else "")
+        if self._rec:
+            menu.addAction(t("gm_tool", label=self._rec.label), self._accept_rec).setToolTip(
+                recommender.why(self._rec))
+        menu.addSeparator()
+        self._combo_menu(menu, t("gm_mode"), self.mode_combo)
+        self._combo_menu(menu, t("g_level"), self.level_combo)
+        if self._project:
+            menu.addAction(self.proj_btn.text(), self._open_project_card)
+        menu.addSeparator()
+        menu.addAction(t("g_saved"), lambda: self.show_view("saved"))
+        menu.addAction(t("gm_save"), self._save_prompt).setEnabled(has)
+        if self._pending:
+            rate = menu.addMenu(t("gm_rate"))
+            for key in journal.RATINGS:
+                rate.addAction(t("rate_" + key), lambda k=key: self._rate(k))
+            rate.addAction(t("not_now"), lambda: self._rate(None))
+        menu.addSeparator()
+        menu.addAction(t("settings"), self._open_settings)
+        return menu
+
+    def show_view(self, name: str) -> None:
+        """Opens one card (see VIEWS) above the ghost."""
+        self._view = name
+        self._set_status("")
+        if name == "saved":
+            self._reload_saved()
+            self._set_status(t("gm_saved_hint"))
+        elif name == "rewrite" and not self._rewrite_ready():
+            self._start_rewrite()
+        self._sync_view()
+        self.want_card.emit()
+        if name == "saved":
+            self.search.setFocus()
+
+    def _rewrite_ready(self) -> bool:
+        """A finished rewrite of exactly this text: opening the card again costs nothing."""
+        return bool(self._improved_for) and self._improved_for == self.edit.toPlainText().strip()
+
+    def _fill_fix_list(self) -> None:
+        dim = theme.current()["hint_rich"]
+        self.fix_list.set_rows(
+            [(SuggestionBubble._change_html(e["find"], e["replace"], dim) if e["op"] == "replace"
+              else f"+ <b>{html.escape(e['replace'])}</b>", f"{_category(e['category'])}: {e['reason']}")
+             for e in self._edits], t("accept_tip"), t("reject_tip"))
+
+    def _sync_view(self) -> None:
+        """"Ghost only" shows just the open card's part, whatever the shared code has shown."""
+        if self._discreet != "ghost":
+            return
+        v = self._view
+        ready = v == "rewrite" and self._rewrite_ready()
+        shown = {self.page_help: v != "saved", self.page_saved: v == "saved",
+                 self.fix_list: v == "fixes" and bool(self._edits),
+                 self.questions: v == "questions" and bool(self._qs or self._filled),
+                 self.answers_btn: v == "questions" and bool(self._qs),
+                 self.score_view: (v == "score" and bool(self._scores)) or (ready and bool(self._after)),
+                 self.preview: ready, self.pv_row: ready}
+        for w in (self.edit, self.q_toggle, self.sugg_box, self.rec_line, self.fb_bar, self.bottom):
+            shown[w] = False
+        for w, on in shown.items():
+            if w.isHidden() == on:
+                w.setVisible(on)
+        note = self.status.text()
+        if note in (t("analyzing"), t("gm_no_fixes"), t("gm_no_questions")):
+            note = ""                           # these follow the state, they are not messages
+        if not note and v in ("fixes", "questions"):
+            if not (self._edits if v == "fixes" else self._qs or self._filled):
+                note = t("analyzing") if self._deep_busy else t("gm_no_" + v)
+        self.status.setText(note)
+        if self.status.isHidden() == bool(note):
+            self.status.setVisible(bool(note))
+
+    def keyPressEvent(self, event) -> None:
+        if self._discreet == "ghost" and event.key() == Qt.Key_Escape:
+            self.hide()
+            return
+        super().keyPressEvent(event)
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        # a click elsewhere closes the card; our own paste takes the focus too, but the card stays then
+        if event.type() == QEvent.ActivationChange and getattr(self, "_discreet", "") == "ghost" \
+                and self.isVisible() and not self.isActiveWindow() and not self._applying:
+            self.hide()
+
     # -- saved prompts -----------------------------------------------
     def _save_prompt(self) -> None:
         text = self.edit.toPlainText().strip()
@@ -3300,6 +3701,8 @@ class InputPanel(QWidget):
                               self._scores["score"] if self._scores else None)
         except OSError as exc:
             self._set_status(t("save_failed", err=exc))
+            if self._discreet == "ghost":
+                self.notice.emit(t("save_failed", err=exc))
             return
         self._ensure_session()["saved"] = True
         self._set_status(t("saved_as", name=path.name))
@@ -3348,13 +3751,16 @@ class InputPanel(QWidget):
         body = item.data(Qt.UserRole)
         if not body:
             return
+        if self._discreet == "ghost":
+            self._change_field("all", body, lambda: self._field_taken(body))
+            return
         self._show_tab(0)
         self.edit.setPlainText(body)    # also starts an analysis
         self.edit.setFocus()
 
     def _paste_saved(self, item: QListWidgetItem) -> None:
         body = item.data(Qt.UserRole)
-        if body:
+        if body and self._discreet != "ghost":     # there the first click has already inserted it
             self._submit(send=False, text=body, from_saved=True)
 
     def _open_settings(self) -> None:
@@ -3381,6 +3787,7 @@ class Controller:
         self.tracker, self.cfg = tracker, cfg
         self.panel = InputPanel(tracker.deliver, cfg)
         self.bubble = Bubble(self.toggle_panel, cfg)
+        self._discreet = theme.discreet()
         self._hiding = False                    # _hide_all: the panel hides but stays wanted
         self.glow = EdgeGlow()
         self.toast = Toast()
@@ -3393,6 +3800,14 @@ class Controller:
         tracker.changed.connect(self.on_state)
         tracker.delivered.connect(self.on_delivered)
         self.panel.resized.connect(self.apply)
+        # "Ghost only": the app's own field → the panel's mirror, and our changes back
+        tracker.field.connect(self.panel.set_field)
+        tracker.replaced.connect(self.panel.on_replaced)
+        self.panel.replace_field.connect(tracker.replace)
+        self.panel.notice.connect(lambda msg: self.toast.notify("Prompt Buddy", msg))
+        self.panel.want_card.connect(self._show_card)
+        self._menu: QMenu | None = None
+        self._menu_closed = 0.0
         self.panel.saved_prompt.connect(self._saved)
         self.panel.feedback_pending.connect(self.bubble.set_pending)
         self.panel.language_changed.connect(lambda: self.bubble.set_pending(self.bubble._pending))
@@ -3424,12 +3839,15 @@ class Controller:
         self.panel.sent.connect(self.answers.sent)
         self.panel.settings_saved.connect(self._settings_saved)
         tracker.set_reading(nextprompt.enabled(cfg))
+        tracker.set_field_reading(theme.discreet() == "ghost")
+        QGuiApplication.instance().applicationStateChanged.connect(self._app_state)
 
     def _panel_visible(self, visible: bool) -> None:
         """The panel hid itself (sent, Esc, empty box): it is no longer wanted, and the ghost goes
         back to the input box. Hidden by _hide_all (the app in the background), it stays wanted."""
         if not visible and not self._hiding:
             self.panel_wanted = False
+            self._give_back()
         QTimer.singleShot(0, self.apply)
 
     def _sent(self, _text: str) -> None:
@@ -3440,8 +3858,53 @@ class Controller:
         self.bubble.apply_theme()
         self.glow.update()
         self.toast.apply_theme()
+        kind = theme.discreet()
+        if kind != self._discreet:
+            self._discreet = kind
+            self.tracker.set_field_reading(kind == "ghost")
+            self.panel_wanted = False           # the panel and the card are opened differently
+            self.apply()
+
+    def _show_card(self) -> None:
+        self.panel_wanted = True
+        self.apply()
+        self.panel.raise_()
+        self.panel.activateWindow()
+
+    def _give_back(self) -> None:
+        """"Ghost only": after the menu or a card the keyboard goes back to the chat app, so typing goes on."""
+        def back() -> None:
+            if theme.discreet() and self.state.hwnd and not self.panel.isVisible() \
+                    and not QApplication.activeModalWidget() and not QApplication.activePopupWidget() \
+                    and QGuiApplication.applicationState() == Qt.ApplicationActive:
+                set_foreground(self.state.hwnd)
+        QTimer.singleShot(60, back)
+
+    def _app_state(self, state) -> None:
+        if state != Qt.ApplicationActive and self._menu and self._menu.isVisible():
+            self._menu.close()                  # a click in another app closes the ghost's menu
+
+    def _ghost_menu(self) -> None:
+        """"Ghost only": a click on the ghost opens the menu above it, or closes what is open."""
+        if self.panel.isVisible():
+            self.panel.hide()
+            return
+        if time.monotonic() - self._menu_closed < MENU_REOPEN_S:    # this click has just closed it
+            return
+        if self._menu:
+            self._menu.deleteLater()
+        menu = self._menu = self.panel.build_ghost_menu()
+        menu.aboutToHide.connect(lambda: setattr(self, "_menu_closed", time.monotonic()))
+        menu.aboutToHide.connect(self._give_back)
+        self.bubble.set_suggest(False)
+        g = self.bubble.ghost_global_rect()
+        menu.popup(QPoint(round(g.left()), round(g.top()) - menu.sizeHint().height() - 4))
+        set_foreground(int(menu.winId()))
 
     def toggle_panel(self) -> None:
+        if theme.discreet():
+            self._ghost_menu()
+            return
         self.panel_wanted = not self.panel_wanted
         self.apply()
         if self.panel_wanted:
@@ -3457,6 +3920,7 @@ class Controller:
         elif self._sugg_tail and not nextprompt.same_answer(self._sugg_tail, tail):
             self._clear_suggestions()           # a new answer is being written
         self._last_tail = tail
+        self.panel.note_conversation(tail)
         kept = self._sugg_kept.get(key)
         if (kept and not busy and not self.panel._suggestions
                 and nextprompt.same_answer(kept[0], tail)):
@@ -3551,7 +4015,7 @@ class Controller:
         left, top, right, bottom = inp
         lx, ly = to_logical(left, top)
         rx, by = to_logical(right, bottom)
-        if self.cfg.get("edge_glow", True):
+        if self.cfg.get("edge_glow", True) and not theme.discreet():
             # around the visible frame (GetWindowRect includes the invisible border too)
             fr = frame_rect(st.hwnd) or win
             wl, wt = to_logical(fr[0], fr[1])
@@ -3564,7 +4028,18 @@ class Controller:
                 fade_in(self.glow, 400)
         else:
             self.glow.hide()
-        if self.panel_wanted:
+        if theme.discreet():
+            if self.panel_wanted:
+                self.panel.place_card(int(min(CARD_MAX_W, rx - lx)))
+                bottom_y = int(ly - self.bubble.ghost_rect().height()) - 6
+                self.panel.move(int(lx) - PANEL_PAD, bottom_y + PANEL_PAD - self.panel.height())
+                if not self.panel.isVisible():
+                    self.panel.show()
+                    self.panel._do_relayout()
+                    self.panel._relayout()
+            else:
+                self.panel.hide()
+        elif self.panel_wanted:
             # the card's left/right/bottom edges = the edges of Claude's box; with content it grows upwards
             self.panel.cover(int(rx - lx), int(by - ly))
             self.panel.move(int(lx) - PANEL_PAD, int(by) + PANEL_PAD - self.panel.height())
@@ -3573,7 +4048,7 @@ class Controller:
         else:
             self.panel.hide()
         # the ghost: on the card while the panel is open, else on the input box's top edge
-        if self.panel.isVisible():
+        if self.panel.isVisible() and not theme.discreet():
             self.bubble.set_anchor(*self.panel.card_anchor(), True)
         else:
             self.bubble.set_anchor(lx, rx, ly, False)

@@ -172,6 +172,18 @@ Seven panel themes: Dawn glass, Butter paper, Navy with a dawn accent, Original 
 Dawn frame, Talking ghost. There is also a dark mode. The "guided" themes (Clean card, Dawn frame,
 Talking ghost) show one step at a time.
 
+**Ghost only** is an eighth, invisible appearance: nothing lies on the input box, you type straight into
+the app's own field, and only the ghost is there. A click on it opens a menu (Rewrite, Suggestions,
+Questions, Score, Mode, Saved prompts, Settings …); its cards open above the ghost. What you accept goes
+into the app's field, unsent; if you have typed meanwhile, nothing is inserted. Good to know:
+
+- There are no in-text highlights, predictive text or **Tab** here.
+- **Every prompt you type** into a supported app's field goes to your AI provider for scoring, not only those
+  written in an opened panel. Questions and suggestions are requested only when you open the menu.
+- A rewrite replaces the whole text, so `@file` mentions in it become plain text. A single suggestion
+  changes only its own part.
+- A prompt is logged as sent only if it shows up in the conversation, which needs next-prompt suggestions on.
+
 ### The ghost
 The small pixel ghost sits on top of the input box (on top of the panel while it is open), and
 clicking it opens the panel. Now and then it walks, hops or flips, and after a longer idle time it
@@ -311,7 +323,7 @@ every page; if something is missing, Save opens the page that needs it.
 | Obsidian vault folder | `vault_path` | `Documents\ObsidianVault` | the `Prompt Buddy` folder is created here |
 | Author | `author` | empty | the `felelos:` (author) line in vault notes; omitted when empty (only in `config.json`) |
 | Interface language | `ui_lang` | `en` | `en` or `hu` |
-| Appearance | `panel_theme` | `dawn_glass` | one of the seven themes |
+| Appearance | `panel_theme` | `dawn_glass` | one of the seven themes, or `ghost_only` |
 | Dark mode | `dark_mode` | off | |
 | Fix strength | `fix_level` | `2` | `0` off … `4` comprehensive (integer 0–4) |
 | Spelling suggestions | `fix_spelling` | on | |
@@ -425,6 +437,7 @@ prints the time of every input search as a `[find]` line.
 | File | Responsibility |
 |---|---|
 | `app.py` | the interface: panel, ghost figure, settings, tray icon, entry point |
+| `fieldreader.py`, `fixlist.py` | "Ghost only": reading and changing the app's own field; the suggestions as a list |
 | `ghost.py`, `ghostpreview.py` | the ghost: pixel art, colours, moves and the Settings preview |
 | `tracker.py`, `winevents.py`, `winutil.py` | following the Claude and ChatGPT windows and input box (UI Automation) |
 | `analyzer.py` | the AI work: scoring, questions, suggestions, rewrite |
