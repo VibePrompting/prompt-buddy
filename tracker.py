@@ -8,7 +8,7 @@ import ctypes
 import queue
 import time
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import psutil
 import uiautomation as auto
@@ -17,7 +17,7 @@ from PySide6.QtCore import QThread, Signal
 import fieldreader
 from i18n import t as tr
 from winutil import (VK_A, VK_CONTROL, VK_END, VK_HOME, VK_RETURN, VK_V, clipboard_get_text,
-                     clipboard_set_text, key_combo)
+                     clipboard_set_text, key_combo, type_char)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
@@ -134,6 +134,21 @@ class State:
     measured_win: tuple[int, int, int, int] | None = None
     project: str = ""     # name of the active Claude project ("" = none / unreadable)
     target: str = ""      # which surface (Target.name), e.g. "Claude Code (VS Code)"
+    # "Chameleon" only: the place of the field's first text line and its font (family, points)
+    text: tuple[int, int, int, int] | None = None
+    font: tuple[str, float] | None = None
+
+
+@dataclass(frozen=True)
+class PassKey:
+    """A key for the app's own field: virtual keys pressed together, or one character."""
+    vks: tuple[int, ...] = ()
+    char: str = ""
+
+
+def project_text(st: State, win):
+    """The text line's place in the window's current position (see project_input)."""
+    return project_input(replace(st, input=st.text), win)
 
 
 def project_input(st: State, win: tuple[int, int, int, int] | None):
@@ -474,6 +489,7 @@ class ClaudeTracker(QThread):
     conversation = Signal(str, str, bool)   # (window key, end of the conversation, still answering)
     field = Signal(str, str)        # (window key, the text in the app's own field)
     replaced = Signal(bool, str, object)    # (success, message, the field's text afterwards or None)
+    focused = Signal(str, str)      # "Chameleon": the app's field has the keyboard (window key, its text)
 
     def __init__(self, own_pid: int, debug: bool = False):
         super().__init__()
@@ -481,11 +497,14 @@ class ClaudeTracker(QThread):
         self._own_pid = own_pid
         self._running = True
         self._measured_win = None
+        self._text_rect = None
         self._project = ""
         self._force_measure = False
         self._jobs: queue.Queue[tuple[str, bool] | fieldreader.Replace] = queue.Queue()
         self._reading = False
         self._fielding = False
+        self._covering = False
+        self._metrics: dict[str, tuple] = {}    # target name -> fieldreader.metrics of its empty field
         self._last_field: tuple[str, str] | None = None
 
     def set_reading(self, on: bool) -> None:
@@ -496,6 +515,34 @@ class ClaudeTracker(QThread):
         """Read the text in the app's own field ("Ghost only" appearance) or not."""
         self._last_field = None                 # switched on again: the current text is sent again
         self._fielding = on
+
+    def set_covering(self, on: bool) -> None:
+        """"Chameleon": our own text box lies over the field, so reading goes on while it has the keyboard."""
+        self._covering = on
+        self._force_measure = True
+
+    def _in_front(self, hwnd: int) -> bool:
+        fg = user32.GetForegroundWindow()
+        return fg == hwnd or (self._covering and bool(fg) and _pid_of(fg) == self._own_pid)
+
+    def pass_key(self, job: PassKey) -> None:
+        """Press a key in the app's own field."""
+        self._jobs.put(job)
+
+    def _press(self, inp, hwnd: int, job: PassKey) -> None:
+        """The caller has already brought the window to the front (it has the right to)."""
+        if inp is None:
+            return
+        try:
+            inp.SetFocus()
+        except Exception:
+            return
+        if user32.GetForegroundWindow() != hwnd:
+            return
+        if job.char:
+            type_char(job.char)
+        else:
+            key_combo(*job.vks)
 
     def replace(self, job: fieldreader.Replace) -> None:
         """Change the text in the app's own field, without sending it."""
@@ -627,6 +674,31 @@ class ClaudeTracker(QThread):
         return c if c is not None and cls._is_input(c, target) else None
 
     @classmethod
+    def _beside_cover(cls, inp, hwnd: int, target: Target):
+        """Like _input_at, while our cover lies on the input: what is visible in the rest of the box?
+        The input itself if it is still this box, False for other content, None if undecidable."""
+        box = cls._composer_box_ctrl(inp, target)
+        if box is None:
+            return None
+        r, b = inp.BoundingRectangle, box.BoundingRectangle
+        mx, my = (r.left + r.right) // 2, (r.top + r.bottom) // 2
+        for x, y, room in ((mx, (r.bottom + b.bottom) // 2, b.bottom - r.bottom),
+                           ((b.left + r.left) // 2, my, r.left - b.left),
+                           ((r.right + b.right) // 2, my, b.right - r.right)):
+            top = user32.WindowFromPoint(wintypes.POINT(x, y)) if room >= 8 else 0
+            if not top or user32.GetAncestor(top, GA_ROOT) != hwnd:
+                continue
+            c = auto.ControlFromPoint(x, y)
+            for _ in range(10):
+                if c is None:
+                    break
+                if target.box_class in (c.ClassName or ""):
+                    return inp if auto.ControlsAreSame(c, box) else False
+                c = c.GetParentControl()
+            return False
+        return None
+
+    @classmethod
     def _input_at(cls, inp, hwnd: int, target: Target):
         """What is visible in the middle of the input: the Claude input (possibly another chat's),
         False (other content: the input of a hidden tab), or None (undecidable: our own panel
@@ -740,6 +812,7 @@ class ClaudeTracker(QThread):
                             win, target, hwnd = auto.ControlFromHandle(fg), t, fg
                             inp, box = found.pop(fg, (None, None))
                             input_rect, self._measured_win, self._project = None, None, ""
+                            self._text_rect = None
                             last_find, last_project = 0.0, 0.0
                             backoff.foreground(fg, now)
                             self._force_measure = True
@@ -763,6 +836,8 @@ class ClaudeTracker(QThread):
                         if now - last_focus > FOCUS_POLL_S:
                             last_focus = now
                             f = self._focused_input(hwnd, target)
+                            if f is not None and self._covering:
+                                self.focused.emit(f"{target.name}:{hwnd}", fieldreader.read(f, target.name) or "")
                             if f is not None and (inp is None or not auto.ControlsAreSame(f, inp)):
                                 inp, box = f, self._composer_box_ctrl(f, target)
                                 last_find = now
@@ -794,6 +869,8 @@ class ClaudeTracker(QThread):
                                 # no regular search in an expensive tree: whether the kept element is
                                 # still valid is decided by the content visible at its position
                                 seen = self._input_at(inp, hwnd, target)
+                                if seen is None and self._covering:
+                                    seen = self._beside_cover(inp, hwnd, target)
                                 if seen is False:
                                     input_rect = None
                                     backoff.soon(hwnd, now, 2.0)            # search again in 2 s
@@ -804,18 +881,19 @@ class ClaudeTracker(QThread):
                                 inp = box = None
                             else:
                                 self._measured_win = _window_rect(hwnd)
+                                if self._covering:
+                                    self._text_rect = self._text_area(inp, target)
                         # 4) the end of the conversation (next-prompt suggestions): only for the
                         #    foreground window; a slow read is repeated less often
-                        if (self._reading and inp is not None and now >= next_conv
-                                and user32.GetForegroundWindow() == hwnd):
+                        if self._reading and inp is not None and now >= next_conv and self._in_front(hwnd):
                             t0 = time.time()
                             res = read_conversation(inp, target)
                             next_conv = time.time() + max(CONV_POLL_S, 4 * (time.time() - t0))
                             if res is not None:
                                 self.conversation.emit(f"{target.name}:{hwnd}", res[0], res[1])
-                        # 5) the field's own text ("Ghost only"): only in the foreground window
+                        # 5) the field's own text ("Ghost only", "Chameleon"): only in the foreground window
                         if (self._fielding and inp is not None and now - last_field > FIELD_POLL_S
-                                and user32.GetForegroundWindow() == hwnd):
+                                and self._in_front(hwnd)):
                             last_field = now
                             text = fieldreader.read(inp, target.name)
                             got = (f"{target.name}:{hwnd}", text)
@@ -844,13 +922,26 @@ class ClaudeTracker(QThread):
                     job = self._jobs.get(timeout=POLL_S)
                 except queue.Empty:
                     continue
-                if isinstance(job, fieldreader.Replace):
+                if isinstance(job, PassKey):
+                    self._press(inp, hwnd, job)
+                elif isinstance(job, fieldreader.Replace):
                     ok, msg, after = self._replace(win, inp, target.name if target else "", job)
                     if after is not None:          # the panel gets it with the result
                         self._last_field = (f"{target.name}:{hwnd}", after)
                     self.replaced.emit(ok, msg, after)
                 else:
                     self.delivered.emit(*self._deliver(win, inp, *job))
+
+    def _text_area(self, inp, target: Target) -> tuple[int, int, int, int] | None:
+        """The place of the field's first text line. Its distance from the field's edges is measured
+        while the field is empty, and kept for this app."""
+        if fieldreader.read(inp, target.name) == "" and (m := fieldreader.metrics(inp)):
+            self._metrics[target.name] = m
+        if target.name not in self._metrics:
+            return None
+        (left, top, right, bottom), _font = self._metrics[target.name]
+        r = inp.BoundingRectangle
+        return (r.left + left, r.top + top, r.right - right, r.bottom - bottom)
 
     def _state(self, hwnd: int, input_rect, target: Target | None) -> State:
         pid = _pid_of(hwnd) if hwnd else 0
@@ -864,4 +955,6 @@ class ClaudeTracker(QThread):
         return State(visible=active and ok, hwnd=hwnd, pid=pid,
                      input=input_rect if ok else None,
                      measured_win=self._measured_win if ok else None,
-                     project=self._project, target=name)
+                     project=self._project, target=name,
+                     text=self._text_rect if ok and self._covering else None,
+                     font=self._metrics[name][1] if self._covering and name in self._metrics else None)

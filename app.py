@@ -19,7 +19,7 @@ os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
 
 from PySide6.QtCore import (QElapsedTimer, QEvent, QLockFile, QPoint, QRect, QRectF, Qt,
                             QThread, QTimer, QUrl, QVariantAnimation, Signal)
-from PySide6.QtGui import (QColor, QDesktopServices, QGuiApplication, QIcon, QPainter,
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIcon, QPainter,
                            QPixmap, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget,
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, Q
                                QTextEdit, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
 import analyzer
+import chameleon
 import completer
 import config
 import fieldreader
@@ -59,15 +60,22 @@ from ghostpreview import GhostPreview
 from guidecard import GuideBar, ScoreChip, SpeechBubble
 from i18n import t
 from scoreview import ScoreView
-from tracker import ClaudeTracker, State, assistant_of, frame_rect, project_input, window_rect
+from tracker import (ClaudeTracker, PassKey, State, assistant_of, frame_rect, project_input, project_text,
+                     window_rect)
 from winevents import WindowWatcher
-from winutil import reduced_motion, set_foreground
+from winutil import (foreground_is, grab_screen, key_combo, keys_held, reduced_motion, set_foreground,
+                     type_char)
 
+COVER_TICK_MS = 600         # "Chameleon": how often the box's colour is read and the cover may come back
+MERGE_S = 1.5               # keys found in the app's field this soon after we took the keyboard were meant for us
+SENT_S = 3.0                # the app may clear the sent text this late
+GRAB_TRIES, GRAB_REST_S = 5, 30.0       # Windows refuses the keyboard this many times: rest, a click still works
+HANDING_S = 0.4
+PASS_REST_S = 1.0           # after a key handed to the app its field keeps the keyboard this long
 PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
 SUGG_KEPT_MAX = 8   # windows whose last next-prompt suggestions are kept
-RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # colours of the native settings window and of the dot
-SUGGEST_DOT = "#7cb8ff"     # the ghost's second dot: next-prompt suggestions are ready
+RED, GREEN = "#ff7b7b", "#7fd99a"       # colours of the native settings window
 
 
 class SuggestionBubble(QFrame):
@@ -462,12 +470,12 @@ class Bubble(QWidget):
             self.react("hop")
 
     def set_pending(self, pending: bool) -> None:
-        """Small dot: the previous sent prompt is waiting for feedback."""
+        """Small speech bubble: the previous sent prompt is waiting for feedback."""
         self._pending = pending
         self._update_tip()
 
     def set_suggest(self, ready: bool) -> None:
-        """Second dot (opposite corner): suggestions for the next prompt are ready."""
+        """Twinkling spark: suggestions for the next prompt are ready."""
         self._suggest = ready
         self._update_tip()
 
@@ -480,15 +488,12 @@ class Bubble(QWidget):
         p = QPainter(self)
         ghost.paint_ghost_window(p, self._brain, self._colors, self._gx, self._gy, self._w, self._h,
                            self._now(), "off" if self._brain.held else self._motion())
-        d = self._w * 0.3                              # the two dots at the ghost's top corners
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        if self._pending:
-            p.setBrush(QColor(AMBER))
-            p.drawEllipse(QRectF(self._gx + self._w - d * 0.6, self._gy - d * 0.4, d, d))
-        if self._suggest:
-            p.setBrush(QColor(SUGGEST_DOT))
-            p.drawEllipse(QRectF(self._gx - d * 0.4, self._gy - d * 0.4, d, d))
+        b = self._brain
+        if not b.action:                               # a jump takes the whole headroom
+            still = b.held or self._motion() == "off"
+            ghost.paint_signs(p, self._gx, self._gy, self._cell, self._colors, self._suggest, self._pending,
+                              big=still or int(self._now() // ghost.SPARK_MS) % 2 == 0,
+                              left=b.thinking or b.sleeping)     # the cloud and the "z"s are on the right
 
     def enterEvent(self, _event) -> None:
         self._hover = True
@@ -696,9 +701,13 @@ class SettingsDialog(QDialog):
         self.ghost_only_note = QLabel(t("s_ghost_only_note"), objectName="hint")
         self.ghost_only_note.setWordWrap(True)
         form.addRow(self.ghost_only_note)
+        self.chameleon_note = QLabel(t("s_chameleon_note"), objectName="hint")
+        self.chameleon_note.setWordWrap(True)
+        form.addRow(self.chameleon_note)
 
         def show_note() -> None:
             self.ghost_only_note.setVisible(self.theme_combo.currentData() == "ghost_only")
+            self.chameleon_note.setVisible(self.theme_combo.currentData() == "chameleon")
         self.theme_combo.currentIndexChanged.connect(lambda _i: show_note())
         show_note()
         form.addRow(t("s_dark"), self.dark)
@@ -1141,6 +1150,12 @@ class SettingsDialog(QDialog):
         self.accept()
 
 
+# "Chameleon": with Ctrl these stay in our editor; every other shortcut is the app's
+COVER_CTRL_KEYS = frozenset({
+    Qt.Key_A, Qt.Key_C, Qt.Key_V, Qt.Key_X, Qt.Key_Y, Qt.Key_Z, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space,
+    Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Home, Qt.Key_End, Qt.Key_Insert})
+
+
 class GhostTextEdit(QPlainTextEdit):
     """Text box with a faint "ghost" continuation after the cursor (predictive text).
 
@@ -1242,6 +1257,7 @@ class InputPanel(QWidget):
     replace_field = Signal(object)  # "Ghost only": a change for the app's own field (fieldreader.Replace)
     want_card = Signal()            # "Ghost only": show the card above the ghost
     notice = Signal(str)            # "Ghost only": a message while no card is open
+    pass_key = Signal(object, str)  # "Chameleon": a key for the app's own field (virtual keys, character)
     settings_saved = Signal()       # the ⚙ window closed (next-prompt suggestions: switch, key)
 
     def __init__(self, deliver, cfg: dict) -> None:
@@ -1287,6 +1303,10 @@ class InputPanel(QWidget):
         self._guide_key: tuple | None = None   # the step drawn (re-measured only on change)
         # "Ghost only": the hidden editor mirrors the app's own field (set_field)
         self._discreet = ""                    # theme.discreet() of the layout in use
+        self._aside = True                     # "Chameleon": the cover is not in use, as in "Ghost only"
+        self.cover_win = chameleon.CoverWindow()
+        self.cover_tip: SuggestionBubble | None = None
+        self._handing = 0.0                    # until then characters go on to the app, after a "/" or "@"
         self._view = ""                        # the open card: one of VIEWS ("" = none)
         self._field_key = ""                   # which window's field the mirror shows
         self._asked = False                    # the menu was opened for this text: the expensive round may run
@@ -1624,7 +1644,7 @@ class InputPanel(QWidget):
         for key, b in self.rate_btns.items():
             b.setText(t("rate_" + key))
         self.fb_skip.setText(t("not_now"))
-        self.edit.setPlaceholderText(t("placeholder", hint=t("hint", app=self._app())))
+        self._set_hint()
         self.use_btn.setText(t("use_it"))
         self.keep_btn.setText(t("keep_orig"))
         self.answers_btn.setText(t("gm_add_answers"))
@@ -1645,6 +1665,8 @@ class InputPanel(QWidget):
                 i, t("level_item", name=t(f"level_{lvl}")) if lvl else t("level_item_off"))
         self.level_combo.setToolTip(t("level_tip"))
         self.tip.retranslate()
+        if self.cover_tip:
+            self.cover_tip.retranslate()
         self._fill_modes()
         if self._pending:
             self.set_pending(self._pending)
@@ -1745,7 +1767,11 @@ class InputPanel(QWidget):
         """The theme decides the layout: button row, or guided card (header + one step)."""
         g = theme.current()["guided"]
         self._guided = bool(g)
-        self._set_discreet(theme.discreet())
+        kind = theme.discreet()
+        if kind != "cover":
+            self._aside = True
+        self._dock_edit(kind == "cover")
+        self._set_discreet("ghost" if kind == "cover" and self._aside else kind)
         self.head.setVisible(self._guided)
         self.bottom.setVisible(not self._guided and not self._discreet)
         self.tip.hide()
@@ -1789,6 +1815,7 @@ class InputPanel(QWidget):
 
     def _remeasure_cover(self) -> None:
         if self._discreet:
+            self._style_cover()
             self._cover = (0, 0)
             self.resized.emit()
         elif self._cover[0]:
@@ -1811,7 +1838,10 @@ class InputPanel(QWidget):
         fm = self.edit.fontMetrics()
         want = int(lines * fm.lineSpacing() + 2 * doc.documentMargin()
                    + 2 * self.edit.frameWidth() + 6)
-        edit_h = max(self._edit_base, min(want, int(scr_h * 0.45)))
+        base = self._edit_base
+        if self._discreet == "cover":               # exactly its lines: it must fit the app's own line
+            want, base = round(lines) * fm.lineSpacing() + 2, 0
+        edit_h = max(base, min(want, int(scr_h * 0.45)))
         changed = False
         if self.edit.height() != edit_h or self.edit.minimumHeight() != edit_h:
             self.edit.setFixedHeight(edit_h)
@@ -1860,6 +1890,8 @@ class InputPanel(QWidget):
     def eventFilter(self, obj, event) -> bool:
         if obj is self.edit and event.type() == QEvent.KeyPress:
             key, mods = event.key(), event.modifiers()
+            if self._discreet == "cover" and (done := self._cover_key(event)) is not None:
+                return done
             if key in (Qt.Key_Return, Qt.Key_Enter) and mods & Qt.ControlModifier:
                 self._submit(send=True)
                 return True
@@ -1943,6 +1975,8 @@ class InputPanel(QWidget):
         else:
             self._delivering = None
             self._set_status(t("deliver_failed", msg=message))
+            if self._discreet == "cover":
+                self.notice.emit(t("deliver_failed", msg=message))
             self.edit.setFocus()
 
     # -- log ------------------------------------------------------------
@@ -1993,8 +2027,9 @@ class InputPanel(QWidget):
         if self._exit_flushed:
             return
         self._exit_flushed = True
+        self._settle_gone(sent=False)
         if self._discreet == "ghost":          # the mirrored text is still in the app's own field;
-            self._settle_gone(sent=False)      # only the editor's own draft would be lost
+            #                                    only the editor's own draft would be lost
             self._drop_mirror()
             self._suppress = True
             self.edit.setPlainText(self._stash)
@@ -2308,7 +2343,7 @@ class InputPanel(QWidget):
         old, self._target = self._target, target
         self.clear_suggestions()               # they belong to the other surface's chat
         self.setToolTip(f"Prompt Buddy · {target}")
-        self.edit.setPlaceholderText(t("placeholder", hint=t("hint", app=self._app())))
+        self._set_hint()
         if hasattr(self, "rec_line"):      # the old surface's suggestion may not be launchable here
             self._refresh_rec()
         # the surface being left remembers its mode (otherwise Claude Code's Coding mode would
@@ -2610,7 +2645,7 @@ class InputPanel(QWidget):
             sel.cursor, sel.format = QTextCursor(e["cur"]), fmt
             sels.append(sel)
         self.edit.setExtraSelections(sels)
-        if self._discreet == "ghost":
+        if self._discreet:
             self._fill_fix_list()
             self._relayout()
         self._place_tip()
@@ -2618,9 +2653,40 @@ class InputPanel(QWidget):
         if hasattr(self, "rec_line"):        # the blue suggestion takes priority for Tab
             self._update_rec_active()
 
+    def _place_cover_tip(self) -> None:
+        """"Chameleon": the bubble is a window of its own, above the highlight (the app's buttons are below)."""
+        tip = self.cover_tip
+        if self._discreet != "cover" or not self._edits or not self.cover_win.isVisible() or \
+                not self.cfg.get("suggest_bubble", True):
+            if tip:
+                tip.hide()
+            return
+        if tip is None:
+            tip = self.cover_tip = SuggestionBubble(None, self._accept_active, self._reject_active)
+            tip.setWindowFlags(Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool
+                               | Qt.WindowDoesNotAcceptFocus)
+            tip.setAttribute(Qt.WA_TranslucentBackground)
+            tip.setAttribute(Qt.WA_ShowWithoutActivating)
+            self._style_cover()
+        e = self._edits[self._active]
+        tip.show_edit(e, self._active + 1, len(self._edits), _category(e["category"]))
+        anchor = QTextCursor(self.edit.document())
+        if e["op"] == "replace":
+            anchor.setPosition(e["cur"].selectionStart())
+        else:
+            anchor.movePosition(QTextCursor.End)
+        at = self.edit.viewport().mapToGlobal(self.edit.cursorRect(anchor).topLeft())
+        tip.setMaximumWidth(max(200, min(CARD_MAX_W, self.edit.width())))
+        tip.adjustSize()
+        left = self.edit.mapToGlobal(QPoint(0, 0)).x()
+        tip.move(max(left, min(at.x() - 8, left + self.edit.width() - tip.width())), at.y() - tip.height() - 4)
+        tip.show()
+        tip.raise_()
+
     def _place_tip(self) -> None:
         """The bubble under the active highlight (above it if it does not fit); for appends at the text's end."""
-        if self._guided or self._discreet == "ghost" or not self._edits or not self.page_help.isVisible() or \
+        self._place_cover_tip()
+        if self._guided or self._discreet or not self._edits or not self.page_help.isVisible() or \
                 not self.cfg.get("suggest_bubble", True):
             self.tip.hide()       # with the bubble off: highlight + tooltip (on hover) stay
             return
@@ -3063,6 +3129,8 @@ class InputPanel(QWidget):
         self._render_fixes()
         self.cheer.emit()
         self.edit.setFocus()
+        if self._discreet and not self._edits:
+            self.hide()
 
     def _reject_edit(self, e: dict) -> None:
         if e in self._edits:
@@ -3368,7 +3436,7 @@ class InputPanel(QWidget):
         self._mark_rewrite(False)
         self._improved_for = ""
         self._hide_preview()
-        if self._discreet == "ghost":
+        if self._discreet:
             self.hide()
 
     def _use_improved(self) -> None:
@@ -3386,6 +3454,9 @@ class InputPanel(QWidget):
         self._render_scores(self._scores)
         self._set_status(t("improved_in"))
         self.edit.setFocus()
+        if self._discreet:
+            self._improved_for = ""
+            self.hide()
 
     def _hide_preview(self) -> None:
         if self.preview.isVisible():
@@ -3407,18 +3478,109 @@ class InputPanel(QWidget):
             self._session = None
             self._put_mirror("")
         elif was == "ghost":
-            self._settle_gone(sent=False)
+            if kind != "cover":                 # there it may still turn up in the conversation
+                self._settle_gone(sent=False)
             self._drop_mirror()
             self._view = ""
             stash, self._stash = self._stash, ""
+            if stash:
+                self.edit.setPlainText(stash)   # analysed again, like typed text
+                self.edit.moveCursor(QTextCursor.MoveOperation.End)
+        if was and not kind:
             for w in (self.fix_list, self.answers_btn, self.page_saved):
                 w.hide()
             for w in (self.page_help, self.edit):
                 w.show()
-            if stash:
-                self.edit.setPlainText(stash)   # analysed again, like typed text
+            self._view = ""
             self.fb_bar.setVisible(bool(self._pending))
             self._render_suggestions()
+
+    # -- "Chameleon": the editor lies on the app's field ----------------------------------
+    def aside(self) -> bool:
+        return self._aside
+
+    def set_aside(self, on: bool) -> None:
+        """The cover steps aside (the app's field has its own text, or its colour cannot be matched) and
+        everything works as in "Ghost only"; or it comes back."""
+        if theme.discreet() != "cover" or on == self._aside:
+            return
+        self._aside = on
+        self._set_discreet("ghost" if on else "cover")
+        self._grow()
+        self._relayout()
+
+    def _dock_edit(self, cover: bool) -> None:
+        """The editor's home: the cover's window, or the card."""
+        inside = self.edit.parent() is self.cover_win
+        if cover and not inside:
+            self.cover_win.take(self.edit)
+            self._style_cover()
+        elif not cover and inside:
+            self.cover_win.hide()
+            self.edit.setFont(QFont())
+            self.edit.setMinimumWidth(0)
+            self.edit.setMaximumWidth(16777215)
+            self.edit.document().setDocumentMargin(4)
+            lay = self.page_help.layout()
+            lay.insertWidget(lay.indexOf(self.rec_line), self.edit)
+        self._set_hint()
+
+    def _set_hint(self) -> None:
+        """The empty editor's hint; in the cover the app's own one shows through instead."""
+        self.edit.setPlaceholderText("" if self.edit.parent() is self.cover_win else t("placeholder", hint=t("hint", app=self._app())))
+
+    def _style_cover(self) -> None:
+        th = theme.current()
+        if self.cover_win.look:
+            self.cover_win.set_look(self.cover_win.look, th["selection"], th["selection_text"])
+        if self.cover_tip:
+            self.cover_tip.setStyleSheet(theme.style_sheet(th))
+
+    def merge_typed(self, text: str, pos: int) -> None:
+        """Keys that still reached the app's field while the keyboard was changing hands."""
+        cur = QTextCursor(self.edit.document())
+        cur.setPosition(min(pos, len(self.edit.toPlainText())))
+        cur.insertText(text)
+
+    def _cover_key(self, event) -> bool | None:
+        """Keys in the cover: Enter sends, and what belongs to the app goes to the app.
+        None: the key goes on as in the other appearances."""
+        key, mods, text = event.key(), event.modifiers() & ~Qt.KeypadModifier, event.text()
+        ctrl, alt = bool(mods & Qt.ControlModifier), bool(mods & Qt.AltModifier)
+        empty = self.edit.document().isEmpty()
+        if key in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Meta, Qt.Key_CapsLock):
+            return None
+        if ctrl and alt or text and text.isprintable() and not ctrl and not alt:     # AltGr types characters
+            now = time.monotonic()
+            if empty and (text in ("/", "@") or now < self._handing):   # the app's own command and file lists;
+                self._handing = now + HANDING_S                         # letters typed right after go there too
+                self.pass_key.emit((), text)
+                return True
+            return None
+        if key in (Qt.Key_Return, Qt.Key_Enter) and not ctrl and not alt and not empty:
+            if mods & Qt.ShiftModifier:
+                self.edit.insertPlainText("\n")
+                self.edit.ensureCursorVisible()
+            else:
+                self._submit(send=True)
+            return True
+        ours = key in (Qt.Key_F5, Qt.Key_Backspace, Qt.Key_Delete)
+        if ctrl:
+            ours = ours or key in COVER_CTRL_KEYS
+            if key == Qt.Key_V:
+                clip = QGuiApplication.clipboard().mimeData()
+                ours = clip is None or clip.hasText() or not (clip.hasImage() or clip.hasUrls())
+        elif alt:
+            ours = self.suggestions_shown() and int(Qt.Key_1) <= int(key) <= int(Qt.Key_9)
+        elif not empty:
+            ours = ours or not int(Qt.Key_F1) <= int(key) <= int(Qt.Key_F24)
+        if ours:
+            return None
+        vk = event.nativeVirtualKey()
+        if vk and not event.isAutoRepeat():
+            held = [v for on, v in ((ctrl, 0x11), (alt, 0x12), (bool(mods & Qt.ShiftModifier), 0x10)) if on]
+            self.pass_key.emit((*held, vk), "")
+        return True
 
     def _put_mirror(self, text: str) -> None:
         self._suppress = True
@@ -3659,7 +3821,7 @@ class InputPanel(QWidget):
 
     def _sync_view(self) -> None:
         """"Ghost only" shows just the open card's part, whatever the shared code has shown."""
-        if self._discreet != "ghost":
+        if not self._discreet:
             return
         v = self._view
         ready = v == "rewrite" and self._rewrite_ready()
@@ -3669,8 +3831,10 @@ class InputPanel(QWidget):
                  self.answers_btn: v == "questions" and bool(self._qs),
                  self.score_view: (v == "score" and bool(self._scores)) or (ready and bool(self._after)),
                  self.preview: ready, self.pv_row: ready}
-        for w in (self.edit, self.q_toggle, self.sugg_box, self.rec_line, self.fb_bar, self.bottom):
+        for w in (self.q_toggle, self.sugg_box, self.rec_line, self.fb_bar, self.bottom):
             shown[w] = False
+        if self.edit.parent() is not self.cover_win:
+            shown[self.edit] = False
         for w, on in shown.items():
             if w.isHidden() == on:
                 w.setVisible(on)
@@ -3685,7 +3849,7 @@ class InputPanel(QWidget):
             self.status.setVisible(bool(note))
 
     def keyPressEvent(self, event) -> None:
-        if self._discreet == "ghost" and event.key() == Qt.Key_Escape:
+        if self._discreet and event.key() == Qt.Key_Escape:
             self.hide()
             return
         super().keyPressEvent(event)
@@ -3693,7 +3857,7 @@ class InputPanel(QWidget):
     def changeEvent(self, event) -> None:
         super().changeEvent(event)
         # a click elsewhere closes the card; our own paste takes the focus too, but the card stays then
-        if event.type() == QEvent.ActivationChange and getattr(self, "_discreet", "") == "ghost" \
+        if event.type() == QEvent.ActivationChange and getattr(self, "_discreet", "") \
                 and self.isVisible() and not self.isActiveWindow() and not self._applying:
             self.hide()
 
@@ -3708,7 +3872,7 @@ class InputPanel(QWidget):
                               self._scores["score"] if self._scores else None)
         except OSError as exc:
             self._set_status(t("save_failed", err=exc))
-            if self._discreet == "ghost":
+            if self._discreet:
                 self.notice.emit(t("save_failed", err=exc))
             return
         self._ensure_session()["saved"] = True
@@ -3761,13 +3925,17 @@ class InputPanel(QWidget):
         if self._discreet == "ghost":
             self._change_field("all", body, lambda: self._field_taken(body))
             return
-        self._show_tab(0)
+        if not self._discreet:
+            self._show_tab(0)
         self.edit.setPlainText(body)    # also starts an analysis
         self.edit.setFocus()
+        if self._discreet:
+            self.edit.moveCursor(QTextCursor.MoveOperation.End)
+            self.hide()
 
     def _paste_saved(self, item: QListWidgetItem) -> None:
         body = item.data(Qt.UserRole)
-        if body and self._discreet != "ghost":     # there the first click has already inserted it
+        if body and not self._discreet:            # there the first click has already inserted it
             self._submit(send=False, text=body, from_saved=True)
 
     def _open_settings(self) -> None:
@@ -3808,11 +3976,23 @@ class Controller:
         tracker.delivered.connect(self.on_delivered)
         self.panel.resized.connect(self.apply)
         # "Ghost only": the app's own field → the panel's mirror, and our changes back
-        tracker.field.connect(self.panel.set_field)
+        tracker.field.connect(self._on_field)
         tracker.replaced.connect(self.panel.on_replaced)
         self.panel.replace_field.connect(tracker.replace)
         self.panel.notice.connect(lambda msg: self.toast.notify("Prompt Buddy", msg))
         self.panel.want_card.connect(self._show_card)
+        # "Chameleon": the cover over the app's field
+        self._field = ("", "")                  # the app's own field: (window key, text)
+        self._grab = (0.0, 0)                   # when we took the keyboard, and our cursor then
+        self._merged = ""                       # what we have taken over from the app's field since then
+        self._grab_fails = 0
+        self._no_grab = 0.0                     # not before this time
+        self._sent_text = ("", 0.0)             # the text just sent, until when the app may still show it
+        tracker.focused.connect(self._field_focused)
+        self.panel.pass_key.connect(self._pass_key)
+        self._cover_timer = QTimer()
+        self._cover_timer.setInterval(COVER_TICK_MS)
+        self._cover_timer.timeout.connect(self._cover_tick)
         self._menu: QMenu | None = None
         self._menu_closed = 0.0
         self.panel.saved_prompt.connect(self._saved)
@@ -3846,7 +4026,7 @@ class Controller:
         self.panel.sent.connect(self.answers.sent)
         self.panel.settings_saved.connect(self._settings_saved)
         tracker.set_reading(nextprompt.enabled(cfg))
-        tracker.set_field_reading(theme.discreet() == "ghost")
+        self._start_kind()
         QGuiApplication.instance().applicationStateChanged.connect(self._app_state)
 
     def _panel_visible(self, visible: bool) -> None:
@@ -3869,9 +4049,138 @@ class Controller:
         kind = theme.discreet()
         if kind != self._discreet:
             self._discreet = kind
-            self.tracker.set_field_reading(kind == "ghost")
+            self._start_kind()
             self.panel_wanted = False           # the panel and the card are opened differently
             self.apply()
+
+    # -- "Chameleon": our text box on the app's field -------------------------------------
+    def _start_kind(self) -> None:
+        kind = theme.discreet()
+        self._field = ("", "")
+        self.tracker.set_field_reading(bool(kind))
+        self.tracker.set_covering(kind == "cover")
+        if kind == "cover":
+            self._cover_timer.start()
+        else:
+            self._cover_timer.stop()
+            theme.set_tone(None)
+
+    def _covered(self) -> bool:
+        """Our text box is in use (it may be hidden while the app is in the background)."""
+        return theme.discreet() == "cover" and not self.panel.aside()
+
+    def _cover_rects(self):
+        """(text line, box) in physical px at the window's present place, or None."""
+        st = self.state
+        win = window_rect(st.hwnd) if st.hwnd else None
+        box = project_input(st, win)
+        text = project_text(st, win) if st.text else None
+        return (text, box) if st.visible and box and text else None
+
+    def _read_look(self) -> chameleon.Look | None:
+        """The box's colours, read beside our own windows. The earlier look if too little is visible."""
+        rects = self._cover_rects()
+        if rects is None:
+            return None
+        left, top, right, bottom = rects[1]
+        w, h = right - left, bottom - top
+        pixels = grab_screen(left, top, w, h)
+        if not pixels:
+            return None
+        skip = []
+        for own in (self.panel.cover_win, self.panel, self.panel.cover_tip, self.bubble, self._menu):
+            if own is not None and own.isVisible() and not (own is self.panel.cover_win and not own.filled()):
+                r = frame_rect(int(own.winId()))
+                if r:
+                    skip.append(QRect(r[0] - left, r[1] - top, r[2] - r[0], r[3] - r[1]))
+        return chameleon.look_of(pixels, w, h, skip)
+
+    def _busy_elsewhere(self) -> bool:
+        return bool(self.panel.isVisible() or (self._menu and self._menu.isVisible())
+                    or QApplication.activeModalWidget() or QApplication.activePopupWidget())
+
+    def _cover_tick(self) -> None:
+        """Keeps the cover's colour, steps aside when it would show or hide the wrong thing, and comes back."""
+        p = self.panel
+        if not self.state.visible or p._delivering:
+            return
+        look, empty = self._read_look(), p.edit.document().isEmpty()
+        if look and look != p.cover_win.look:
+            p.cover_win.look = look
+            if theme.set_tone(look.dark):
+                p.apply_theme(theme.current_id())           # the cards and the menu follow the app
+            else:
+                p._style_cover()
+        key, text = self._field
+        here = key == f"{self.state.target}:{self.state.hwnd}"
+        if self._covered():
+            if empty and (look is None or (here and text.strip() and time.monotonic() > self._sent_text[1])):
+                self._step_aside()
+        elif look and here and not text.strip() and self._cover_rects() and not p._applying \
+                and not self._busy_elsewhere():
+            p.set_aside(False)
+            self.apply()
+
+    def _step_aside(self) -> None:
+        self.panel.set_aside(True)
+        self.apply()
+        if self._field[0]:
+            self.panel.set_field(*self._field)
+        self._give_back()
+
+    def _on_field(self, key: str, text: str) -> None:
+        """The text in the app's own field."""
+        self._field = (key, text)
+        if not self._covered():
+            self.panel.set_field(key, text)
+            return
+        now = time.monotonic()
+        sent, until = self._sent_text
+        if not text.strip() or self.panel._delivering or (now < until and _same_words(text, sent)):
+            return
+        if now - self._grab[0] < MERGE_S and not self.panel.edit.document().isEmpty():
+            # sending replaces the app's field, so nothing doubles there
+            new = text[len(self._merged):] if text.startswith(self._merged) else ""
+            self.panel.merge_typed(new, self._grab[1] + len(self._merged))
+            self._merged = text
+            return
+        self._step_aside()
+
+    def _field_focused(self, _key: str, text: str) -> None:
+        """The app's own field has the keyboard: if it is empty, our text box takes over."""
+        now, cover = time.monotonic(), self.panel.cover_win
+        if not self._covered() or not cover.isVisible() or text.strip() or now < self._no_grab \
+                or self.panel._delivering or self._busy_elsewhere() or keys_held():
+            return
+        self._grab, self._merged = (now, self.panel.edit.textCursor().position()), ""
+        self._focus_cover()
+        if foreground_is(int(cover.winId())):
+            self._grab_fails = 0
+            return
+        self._grab_fails += 1
+        if self._grab_fails >= GRAB_TRIES:
+            self._grab_fails, self._no_grab = 0, now + GRAB_REST_S
+
+    def _focus_cover(self) -> None:
+        cover = self.panel.cover_win
+        set_foreground(int(cover.winId()))
+        cover.activateWindow()
+        self.panel.edit.setFocus()
+
+    def _pass_key(self, vks: tuple, char: str) -> None:
+        """A key that belongs to the app: its window comes to the front and gets it."""
+        self._no_grab = time.monotonic() + PASS_REST_S
+        set_foreground(self.state.hwnd)
+        end = time.monotonic() + 0.15           # Windows needs a moment to bring it to the front
+        while self._grab[0] and not foreground_is(self.state.hwnd) and time.monotonic() < end:
+            time.sleep(0.005)
+        if self._grab[0] and foreground_is(self.state.hwnd):    # its field had the keyboard before us, so it
+            if char:                                            # has it again: at once, before the next key
+                type_char(char)
+            else:
+                key_combo(*vks)
+        else:
+            self.tracker.pass_key(PassKey(tuple(vks), char))
 
     def _show_card(self) -> None:
         self.panel_wanted = True
@@ -3890,7 +4199,10 @@ class Controller:
             if theme.discreet() and self.state.hwnd and not self.panel.isVisible() \
                     and not QApplication.activeModalWidget() and not QApplication.activePopupWidget() \
                     and QGuiApplication.applicationState() == Qt.ApplicationActive:
-                set_foreground(self.state.hwnd)
+                if self._covered() and self.panel.cover_win.isVisible():
+                    self._focus_cover()
+                else:
+                    set_foreground(self.state.hwnd)
         QTimer.singleShot(60, back)
 
     def _app_state(self, state) -> None:
@@ -3987,7 +4299,13 @@ class Controller:
             self._sugg_kept.clear()
 
     def on_delivered(self, ok: bool, message: str) -> None:
+        job = self.panel._delivering
+        if ok and job and job[1]:
+            self._sent_text = (job[0], time.monotonic() + SENT_S)
+            self._field = (self._field[0], "")
         self.panel.on_delivered(ok, message)
+        if not ok and self._covered():
+            self._focus_cover()
         if ok:
             self.panel_wanted = False
 
@@ -4009,6 +4327,8 @@ class Controller:
 
     def _hide_all(self) -> None:
         self.bubble.hide()
+        self.panel.cover_win.hide()
+        self.panel._place_cover_tip()
         self._hiding = True
         try:
             self.panel.hide()
@@ -4044,6 +4364,8 @@ class Controller:
                 fade_in(self.glow, 400)
         else:
             self.glow.hide()
+        grown = self._place_cover()             # how far our text box reaches above the app's box
+        ly -= grown
         if theme.discreet():
             if self.panel_wanted:
                 self.panel.place_card(int(min(CARD_MAX_W, rx - lx)))
@@ -4071,6 +4393,28 @@ class Controller:
         if not self.bubble.isVisible():
             fade_in(self.bubble)
         self.bubble.raise_()
+
+
+    def _place_cover(self) -> int:
+        cover, rects = self.panel.cover_win, self._cover_rects() if self._covered() else None
+        if rects is None or cover.look is None:
+            if cover.isVisible():
+                cover.hide()
+                self.panel._place_cover_tip()
+            return 0
+        text, box = (QRectF(*to_logical(r[0], r[1]), 0, 0) for r in rects)
+        for rect, r in zip((text, box), rects):
+            rect.setRight(to_logical(r[2], r[3])[0])
+            rect.setBottom(to_logical(r[2], r[3])[1])
+        cover.place(text, box, self.state.font or ("Segoe UI", 11.0))
+        if not cover.isVisible():
+            cover.show()
+        self.panel._place_cover_tip()
+        return cover.grown()
+
+
+def _same_words(a: str, b: str) -> bool:
+    return "".join(a.split()) == "".join(b.split())
 
 
 def make_tray(app: QApplication, controller: Controller) -> QSystemTrayIcon:

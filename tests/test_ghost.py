@@ -37,6 +37,35 @@ def check(name: str, ok: bool, detail: str = "") -> None:
         FAILS.append(name)
 
 
+def test_signs() -> None:
+    print("The spark and the speech bubble")
+    from PySide6.QtGui import QImage, QPainter
+    colors = ghost.colors_for("rose", "own", theme.THEMES["clean_card"])
+
+    def drawn(**kw) -> set:
+        """The cells drawn beside the head: (column, row), the ghost's top-left is (0, 0)."""
+        img = QImage(340, 200, QImage.Format_ARGB32)
+        img.fill(0)
+        p = QPainter(img)
+        ghost.paint_signs(p, 80, 100, 10, colors, **{"suggest": False, "note": False, "big": True, "left": False, **kw})
+        p.end()
+        got = {(c, r): img.pixelColor(85 + 10 * c, 105 + 10 * r) for c in range(-8, 25) for r in range(-10, 9)}
+        check("only the ghost's own colours", {q.name() for q in got.values() if q.alpha()} <=
+              {colors[0].name(), colors[1].name()})
+        return {k for k, q in got.items() if q.alpha()}
+    check("nothing to tell: nothing", drawn() == set())
+    spark, note = drawn(suggest=True), drawn(note=True)
+    check("the spark: on the right, above the head", len(spark) == 5 and min(c for c, _r in spark) >= 12
+          and max(r for _c, r in spark) < 0)
+    check("it twinkles", len(drawn(suggest=True, big=False)) == 1)
+    check("the speech bubble: on the right", min(c for c, _r in note) >= 9 and max(r for _c, r in note) < 0)
+    both = drawn(suggest=True, note=True)
+    check("both: one on each side", note < both and len(both) == len(note) + 5
+          and max(c for c, _r in both - note) < 0)
+    for kw in ({"suggest": True}, {"note": True}, {"suggest": True, "note": True}):
+        check(f"left of the cloud and the z letters {sorted(kw)}", max(c for c, _r in drawn(left=True, **kw)) < 4)
+
+
 def test_settings() -> None:
     print("Settings")
     check("defaults from an empty config", ghost.settings_of({}) == DEFAULTS, str(ghost.settings_of({})))
@@ -316,6 +345,7 @@ def main() -> int:
     QApplication.instance() or QApplication([])
     test_preview()
     test_paint()
+    test_signs()
     test_settings()
     test_score_state()
     test_grid()

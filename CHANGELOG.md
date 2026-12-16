@@ -8,6 +8,13 @@ All notable changes to Prompt Buddy are listed here. Versions follow
 ### Added
 - **Ghost only** appearance (⚙ Settings → General → Appearance): no panel on the input box. You type into the
   app's own field, and the ghost's menu and small cards give every function.
+- **Chameleon** appearance: an unnoticed text box in the app's own colour and font lies on the app's, so
+  in-text suggestions, predictive text and **Tab** work without a visible panel. Enter sends, Shift+Enter starts
+  a new line.
+
+### Changed
+- The ghost's blue and yellow dots are now a small twinkling spark (suggestions for the next prompt are ready)
+  and a small speech bubble (you can rate the last answer), in the ghost's own colour.
 
 ## [0.1.0] – 2026-12-01
 

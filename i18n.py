@@ -391,6 +391,14 @@ _S: dict[str, tuple[str, str]] = {
     "theme_dawn_glass": ("Hajnali üveg", "Dawn glass"),
     "theme_butter_paper": ("Vajpapír", "Butter paper"),
     "theme_dawn_accent": ("Sötétkék, hajnali hangsúllyal", "Navy with a dawn accent"),
+    "theme_chameleon": ("Kaméleon", "Chameleon"),
+    "s_chameleon_note": (
+        "A saját szövegmezőnk észrevétlenül az appé fölött van: az Enter küld, a Shift+Enter új sort kezd. Minden "
+        "funkció a szellemre kattintva nyílik. Ha az app mezőjében már van szöveg, oda írsz tovább, mint a „Csak a "
+        "szellem” nézetben. Minden beírt prompt az AI-szolgáltatódhoz kerül pontozásra.",
+        "Our own text box lies unnoticed on the app's: Enter sends, Shift+Enter starts a new line. A click on the "
+        "ghost opens every function. If the app's field already has text, you go on typing there, as in Ghost only. "
+        "Every prompt you type goes to your AI provider for scoring."),
     "theme_ghost_only": ("Csak a szellem", "Ghost only"),
     "s_ghost_only_note": (
         "Közvetlenül az app saját mezőjébe írsz; minden funkció a szellemre kattintva nyílik. A szövegbe rajzolt "
@@ -420,10 +428,10 @@ _S: dict[str, tuple[str, str]] = {
                         "Prompts tagged #private (or #privát) never go to the vault."),
     "s_complete": ("Prediktív szöveg (Tab)", "Predictive text (Tab)"),
     "s_next_suggest": ("Következő-prompt javaslatok", "Next-prompt suggestions"),
-    "s_next_suggest_tip": ("A válasz végén 2–3 javaslat a következő promptodra (pötty a szellemen). "
+    "s_next_suggest_tip": ("A válasz végén 2–3 javaslat a következő promptodra (szikra a szellem mellett). "
                            "Ehhez a beszélgetés vége (az utolsó válasz és az utolsó üzeneted) is a "
                            "választott szolgáltatóhoz megy; válaszonként egy olcsó hívás.",
-                           "After each answer, 2–3 suggestions for your next prompt (a dot on the ghost). "
+                           "After each answer, 2–3 suggestions for your next prompt (a spark beside the ghost). "
                            "The end of the conversation (the last answer and your last message) is sent "
                            "to the chosen provider for this; one cheap call per answer."),
     "s_complete_ai": ("Helyi szókincs + AI-mondatbefejezés", "Local vocabulary + AI sentence completion"),
