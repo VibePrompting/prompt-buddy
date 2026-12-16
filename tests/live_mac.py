@@ -143,6 +143,8 @@ def main() -> int:
         press(mu.VK_CONTROL, mu.VK_RETURN)
         check("Cmd+Enter sends it through the app", wait(lambda: "SENT Hello from the panel" in title()), title())
 
+        check("the panel is empty and closed", wait(lambda: not p.edit.toPlainText() and not p.isVisible()))
+
         print("Ghost only")
         p.apply_theme("ghost_only")
         mu.activate_pid(proc.pid)
