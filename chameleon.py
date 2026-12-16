@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from PySide6.QtCore import QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QRegion
 from PySide6.QtWidgets import QPlainTextEdit, QWidget
 
 EVEN_SHARE = 0.5        # at least this share of the box must be one colour
@@ -118,6 +118,12 @@ class CoverWindow(QWidget):
         if key != self._last:
             self._last = key
             self.setGeometry(win)
+            if one:
+                self.clearMask()
+            else:                               # beside the text line the app may have buttons: they stay free
+                row = round(text.top()) - EDGE - win.top()
+                self.setMask(QRegion(0, 0, win.width(), row).united(QRegion(
+                    round(text.left()) - EDGE - win.left(), row, round(text.width()) + 2 * EDGE, win.height() - row)))
             edit.move(round(text.left()) - win.left(), bottom - high - win.top())
             self.update()
 

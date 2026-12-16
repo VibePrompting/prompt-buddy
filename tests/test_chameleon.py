@@ -25,7 +25,7 @@ TMP = Path(tempfile.mkdtemp(prefix="pb_chameleon_"))
 config.CFG_DIR = TMP / "cfg"
 config.CFG_PATH = config.CFG_DIR / "config.json"
 
-from PySide6.QtCore import QEvent, QObject, QRect, QRectF, Qt, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, Signal  # noqa: E402
 from PySide6.QtGui import QColor, QImage, QKeyEvent, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -311,8 +311,102 @@ def test_help() -> None:
     check("Settings tells about it", not d.chameleon_note.isHidden() and d.ghost_only_note.isHidden())
 
 
+def state(**kw) -> tracker.State:
+    """The imagined Claude window's state with some of its parts changed."""
+    return tracker.State(**{**dict(visible=True, hwnd=7, input=BOX, measured_win=WIN, target="Claude desktop",
+                                   text=LINE, font=("Segoe UI", 11.5)), **kw})
+
+
+def test_out_of_the_way() -> None:
+    print("Nothing of the app is covered")
+    c, tr = controller()
+    in_use(c, tr)
+    p, w = c.panel, c.panel.cover_win
+    p.edit.setPlainText("Write a shrot email to the team about the new schedule")
+    p._fix_done([dict(FIX)], "", 2)
+    QTest.qWait(50)
+    shown = w.isVisible() and p.cover_tip.isVisible() and c.bubble.isVisible()
+    tr.changed.emit(state(popup=True))
+    QTest.qWait(50)
+    check("a menu of the app opens: the text box, its bubble and the ghost make way", shown and not w.isVisible()
+          and not p.cover_tip.isVisible() and not c.bubble.isVisible())
+    p._relayout()
+    c._cover_tick()
+    QTest.qWait(80)
+    check("… and stay away while it is open", not w.isVisible() and not p.cover_tip.isVisible() and not p.aside())
+    FRONT.clear()
+    tr.focused.emit(KEY, "")
+    check("… without taking the keyboard", not FRONT)
+    tr.changed.emit(state())
+    QTest.qWait(50)
+    check("the menu closes: back with the text", w.isVisible() and c.bubble.isVisible()
+          and p.edit.toPlainText().startswith("Write a shrot"))
+
+    # the text line and the buttons in one row, as in Claude's small box: "+" on the left, send on the right
+    p.edit.setPlainText("One\nTwo\nThree")
+    QTest.qWait(80)
+
+    def covered(x: int, y: int) -> bool:
+        at = w.mapFromGlobal(QPoint(x, y))
+        return w.rect().contains(at) and (w.mask().isEmpty() or w.mask().contains(at))
+    check("a taller text leaves the buttons beside the text line free", not covered(112, 428) and not covered(690, 428))
+    check("… and covers its own line and the lines above", covered(400, 428) and covered(112, 395) and covered(690, 395))
+    p.edit.setPlainText("One")
+    QTest.qWait(80)
+    check("one line again: no hole is left", covered(400, 428) and w.mask().isEmpty())
+
+
+def test_screens() -> None:
+    print("Window sizes and screens")
+    c, tr = controller()
+    in_use(c, tr)
+    p, w = c.panel, c.panel.cover_win
+    up = {"input": (100, 90, 700, 156), "text": (130, 107, 670, 129)}
+    tr.changed.emit(state(**up))
+    p.edit.setPlainText("\n".join(f"line {i}" for i in range(40)))
+    QTest.qWait(120)
+    check("a box near the top of the screen: the long text stays on the screen", w.y() >= 0 and w.grown() > 0, str(w.geometry()))
+    check("… and can be scrolled", p.edit.verticalScrollBar().maximum() > 0)
+    tr.changed.emit(state())
+    QTest.qWait(120)
+    check("more room: it is taller again", w.grown() > 100, str(w.grown()))
+    tr.changed.emit(state(**up))
+    QTest.qWait(80)
+    p._qs = [{"id": str(i), "question": f"Question {i}?", "options": ["x"], "multi": False, "why": "", "sel": [],
+              "own": "", "mindegy": False} for i in range(4)]
+    p._show_questions()
+    p.show_view("questions")
+    QTest.qWait(120)
+    check("a tall card stays on the screen too", p.isVisible() and p.card.mapToGlobal(QPoint(0, 0)).y() >= 0,
+          str(p.card.mapToGlobal(QPoint(0, 0)).y()))
+    p.hide()
+
+    p.edit.setPlainText("One")
+    pb.window_rect = lambda _h: (0, 0, 800, 420)
+    tr.changed.emit(state(measured_win=(0, 0, 800, 420)))
+    check("the window is too low for the box: nothing hangs outside it", not w.isVisible())
+    pb.window_rect = lambda _h: WIN
+    tr.changed.emit(state())
+    check("… and it is back when the box is in view", w.isVisible())
+
+    class Screen:
+        def __init__(self, x, y, width, height, dpr):
+            self._g, self._d = QRect(x, y, width, height), dpr
+
+        def geometry(self): return self._g
+        def devicePixelRatio(self): return self._d
+    one, two = Screen(0, 0, 2560, 1440, 1.5), Screen(3840, 0, 1920, 1080, 1.0)
+    check("a point on the scaled main screen", pb.to_logical(3000, 1500, [one, two]) == (2000.0, 1000.0))
+    check("… on the plain second screen", pb.to_logical(4000, 100, [one, two]) == (4000.0, 100.0))
+    plain, big = Screen(0, 0, 1920, 1080, 1.0), Screen(1920, 0, 2560, 1440, 1.5)
+    check("a scaled second screen: counted from its own corner", pb.to_logical(2070, 300, [plain, big]) == (2020.0, 200.0),
+          str(pb.to_logical(2070, 300, [plain, big])))
+    check("just outside every screen (a maximised window's edge): the nearest one",
+          pb.to_logical(5771, -11, [plain, big])[0] > 4480)
+
+
 if __name__ == "__main__":
-    for fn in (test_look, test_cover, test_keys, test_aside, test_help):
+    for fn in (test_look, test_cover, test_keys, test_aside, test_help, test_out_of_the_way, test_screens):
         fn()
     print(f"\n{'ALL OK' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
     sys.stdout.flush()

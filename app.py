@@ -253,11 +253,16 @@ def _is_answered(q: dict) -> bool:
     return bool(q["mindegy"] or q["sel"] or q["own"])
 
 
-def to_logical(x: int, y: int) -> tuple[float, float]:
-    """Physical pixels -> Qt logical pixels using the scale of the screen at the point."""
-    screen = QGuiApplication.screenAt(QPoint(x, y)) or QGuiApplication.primaryScreen()
-    dpr = screen.devicePixelRatio()
-    return x / dpr, y / dpr
+def to_logical(x: int, y: int, screens=None) -> tuple[float, float]:
+    """Physical pixels -> Qt logical pixels using the scale of the screen at (or nearest to) the point.
+    Qt keeps a screen's physical corner and scales only its size, so the corner is the fixed point."""
+    def away(s) -> float:
+        g, dpr = s.geometry(), s.devicePixelRatio()
+        return (max(g.x() - x, 0, x - g.x() - g.width() * dpr)
+                + max(g.y() - y, 0, y - g.y() - g.height() * dpr))
+    screen = min(screens or QGuiApplication.screens(), key=away)
+    g, dpr = screen.geometry(), screen.devicePixelRatio()
+    return g.x() + (x - g.x()) / dpr, g.y() + (y - g.y()) / dpr
 
 
 class Worker(QThread):
@@ -1305,6 +1310,7 @@ class InputPanel(QWidget):
         self._discreet = ""                    # theme.discreet() of the layout in use
         self._aside = True                     # "Chameleon": the cover is not in use, as in "Ghost only"
         self.cover_win = chameleon.CoverWindow()
+        self._cover_room = 10000               # how high the cover's text may be below the screen's top
         self.cover_tip: SuggestionBubble | None = None
         self._handing = 0.0                    # until then characters go on to the app, after a "/" or "@"
         self._view = ""                        # the open card: one of VIEWS ("" = none)
@@ -1841,6 +1847,7 @@ class InputPanel(QWidget):
         base = self._edit_base
         if self._discreet == "cover":               # exactly its lines: it must fit the app's own line
             want, base = round(lines) * fm.lineSpacing() + 2, 0
+            scr_h = min(scr_h, max(3 * fm.lineSpacing(), self._cover_room) / 0.45)      # and stay on the screen
         edit_h = max(base, min(want, int(scr_h * 0.45)))
         changed = False
         if self.edit.height() != edit_h or self.edit.minimumHeight() != edit_h:
@@ -3509,6 +3516,11 @@ class InputPanel(QWidget):
         self._grow()
         self._relayout()
 
+    def set_cover_room(self, height: int) -> None:
+        if height != self._cover_room:
+            self._cover_room = height
+            self._grow()
+
     def _dock_edit(self, cover: bool) -> None:
         """The editor's home: the cover's window, or the card."""
         inside = self.edit.parent() is self.cover_win
@@ -4075,7 +4087,10 @@ class Controller:
         win = window_rect(st.hwnd) if st.hwnd else None
         box = project_input(st, win)
         text = project_text(st, win) if st.text else None
-        return (text, box) if st.visible and box and text else None
+        if not (st.visible and box and text):
+            return None
+        # a very low window cuts the box off: nothing of ours may lie outside the app
+        return (text, box) if win[1] <= text[1] and text[3] <= win[3] else None
 
     def _read_look(self) -> chameleon.Look | None:
         """The box's colours, read beside our own windows. The earlier look if too little is visible."""
@@ -4102,7 +4117,7 @@ class Controller:
     def _cover_tick(self) -> None:
         """Keeps the cover's colour, steps aside when it would show or hide the wrong thing, and comes back."""
         p = self.panel
-        if not self.state.visible or p._delivering:
+        if not self.state.visible or self.state.popup or p._delivering:
             return
         look, empty = self._read_look(), p.edit.document().isEmpty()
         if look and look != p.cover_win.look:
@@ -4149,7 +4164,7 @@ class Controller:
     def _field_focused(self, _key: str, text: str) -> None:
         """The app's own field has the keyboard: if it is empty, our text box takes over."""
         now, cover = time.monotonic(), self.panel.cover_win
-        if not self._covered() or not cover.isVisible() or text.strip() or now < self._no_grab \
+        if not self._covered() or self.state.popup or not cover.isVisible() or text.strip() or now < self._no_grab \
                 or self.panel._delivering or self._busy_elsewhere() or keys_held():
             return
         self._grab, self._merged = (now, self.panel.edit.textCursor().position()), ""
@@ -4370,7 +4385,10 @@ class Controller:
             if self.panel_wanted:
                 self.panel.place_card(int(min(CARD_MAX_W, rx - lx)))
                 bottom_y = int(ly - self.bubble.ghost_rect().height()) - 6
-                self.panel.move(int(lx) - PANEL_PAD, bottom_y + PANEL_PAD - self.panel.height())
+                top = (QGuiApplication.screenAt(QPoint(int(lx), int(by))) or
+                       QGuiApplication.primaryScreen()).availableGeometry().top()
+                self.panel.move(int(lx) - PANEL_PAD,
+                                max(top - PANEL_PAD, bottom_y + PANEL_PAD - self.panel.height()))
                 if not self.panel.isVisible():
                     self.panel.show()
                     self.panel._do_relayout()
@@ -4390,6 +4408,9 @@ class Controller:
             self.bubble.set_anchor(*self.panel.card_anchor(), True)
         else:
             self.bubble.set_anchor(lx, rx, ly, False)
+        if st.popup:                            # the ghost makes way for the app's open menu as well
+            self.bubble.hide()
+            return
         if not self.bubble.isVisible():
             fade_in(self.bubble)
         self.bubble.raise_()
@@ -4397,7 +4418,7 @@ class Controller:
 
     def _place_cover(self) -> int:
         cover, rects = self.panel.cover_win, self._cover_rects() if self._covered() else None
-        if rects is None or cover.look is None:
+        if rects is None or cover.look is None or self.state.popup:
             if cover.isVisible():
                 cover.hide()
                 self.panel._place_cover_tip()
@@ -4406,6 +4427,9 @@ class Controller:
         for rect, r in zip((text, box), rects):
             rect.setRight(to_logical(r[2], r[3])[0])
             rect.setBottom(to_logical(r[2], r[3])[1])
+        screen = QGuiApplication.screenAt(text.center().toPoint()) or QGuiApplication.primaryScreen()
+        line = self.panel.edit.fontMetrics().lineSpacing()      # the first line lies inside the app's box
+        self.panel.set_cover_room(int(box.top() - screen.availableGeometry().top()) + line)
         cover.place(text, box, self.state.font or ("Segoe UI", 11.0))
         if not cover.isVisible():
             cover.show()

@@ -128,7 +128,7 @@ def _patch(fg: int, focused=None, at_point=None, root: int = HWND):
 
 def test_target() -> None:
     print("Target: the focused chat, the content visible at the input's position")
-    real_user32, real_auto = tracker.user32, tracker.auto
+    real_user32, real_auto, real_opened = tracker.user32, tracker.auto, tracker._opened_in
     try:
         a = FakeCtrl("messageInput_cKsPxg", rect=(78, 957, 756, 997))          # side bar
         b = FakeCtrl("messageInput_cKsPxg", rect=(743, 1025, 1422, 1065))      # editor tab
@@ -160,8 +160,40 @@ def test_target() -> None:
         _patch(HWND, at_point=None)
         check("no element at the point: None", T._input_at(a, HWND, CODE) is None)
         check("zero-size (gone) element: False", T._input_at(FakeCtrl("messageInput_x"), HWND, CODE) is False)
+
+        print("An open menu of the app over the input box")
+
+        def el(role, rect=(0, 0, 0, 0), parent=None):
+            c = FakeCtrl("", "GroupControl", rect, parent)
+            c.Element = SimpleNamespace(CurrentAriaRole=role)
+            return c
+
+        def look(focused, opened=False, fg=HWND) -> bool:
+            _patch(fg, focused=focused)
+            tracker.auto.ControlsAreSame = lambda x, y: x is y
+            tracker._opened_in = lambda _b: opened
+            return T._popup_open(HWND, a, box)
+        box = el("group", (497, 1917, 1601, 2064))
+        menu = el("menu", (1098, 1854, 1480, 1999), el("document"))
+        page = FakeCtrl("", "GroupControl", (0, 0, 3840, 2088))
+        around = FakeCtrl("", "GroupControl", (1635, 1962, 2787, 2080), page)
+        small = FakeCtrl("rounded-composer", "GroupControl", (1635, 1962, 2787, 2028), around)
+        check("the button row under the box belongs to it, the page does not", tracker._with_rows(small) is around)
+        line = (1701, 1979, 2775, 2011)
+        check("buttons on the text line's end and start stay free", tracker.beside_buttons(
+            line, [(2706, 1974, 2748, 2016), (2748, 1974, 2769, 2016), (1690, 1974, 1720, 2016)])
+            == (1724, 1979, 2702, 2011))
+        check("buttons elsewhere in the box do not matter", tracker.beside_buttons(
+            line, [(1647, 1974, 1689, 2016), (2300, 2020, 2400, 2050)]) == line)
+        check("a button of the box is expanded", look(None, opened=True))
+        check("… also while our own window is in front", look(None, opened=True, fg=999))
+        check("the focus is in a menu over the box", look(el("menuitem", parent=menu)))
+        check("a menu in the sidebar, beside the box: no", not look(el("menuitem", parent=el("menu", (0, 300, 400, 600)))))
+        check("the focus is on a button of the box: no", not look(el("button", parent=box)))
+        check("the focus is in the page: no", not look(el("button", parent=el("main", parent=el("document")))))
+        check("another app in front: no", not look(el("menuitem", parent=menu), fg=999))
     finally:
-        tracker.user32, tracker.auto = real_user32, real_auto
+        tracker.user32, tracker.auto, tracker._opened_in = real_user32, real_auto, real_opened
 
 
 def main() -> int:

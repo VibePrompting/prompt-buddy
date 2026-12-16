@@ -137,6 +137,7 @@ class State:
     # "Chameleon" only: the place of the field's first text line and its font (family, points)
     text: tuple[int, int, int, int] | None = None
     font: tuple[str, float] | None = None
+    popup: bool = False   # a menu or dialog of the app is open where our text box would cover it
 
 
 @dataclass(frozen=True)
@@ -307,6 +308,12 @@ class Backoff:
             self._fails.pop(h, None)
 
 
+# a menu, list or dialog the app has opened over its page (ARIA roles)
+POPUP_ROLES = frozenset({"menu", "listbox", "dialog", "alertdialog"})
+BUTTON_ROWS, BUTTON_GAP = 200, 4              # px: the rows around the box; from a button to our text box
+_EXPAND_STATE, _EXPANDED = 30070, 1           # UIA ExpandCollapseState property and its "expanded" value
+_OPENERS = (auto.ControlType.ButtonControl, auto.ControlType.ComboBoxControl, auto.ControlType.MenuItemControl,
+            auto.ControlType.SplitButtonControl)
 SIDEBAR_MARGIN = 80         # px: texts further left than the input are the sidebar
 CONV_POLL_S = 1.0            # reading the end of the conversation at most this often
 LIST_KIDS = 8                # an element with more children than this is a list (of messages): step in
@@ -348,6 +355,52 @@ def _find_all(win, control_type: int) -> list[tuple[object, str, str]]:
     cond = uia.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, control_type)
     return [(e, e.CachedClassName or "", e.CachedName or "")
             for e in _elements(win.Element.FindAllBuildCache(_TREE_DESCENDANTS, cond, req))]
+
+
+def _with_rows(box):
+    """The box with the button rows right above and below it: Claude desktop's model button is under its box."""
+    high = box.BoundingRectangle.bottom - box.BoundingRectangle.top
+    for _ in range(5):
+        up = box.GetParentControl()
+        if up is None or up.BoundingRectangle.bottom - up.BoundingRectangle.top > high + BUTTON_ROWS:
+            break
+        box = up
+    return box
+
+
+def _opened_in(box) -> bool:
+    """Whether a button at the input box (model, effort, "+") has its menu open: the web page tells it
+    (aria-expanded). One native call, about 3 ms."""
+    box = _with_rows(box)
+    uia = _uia()
+    req = uia.CreateCacheRequest()
+    req.AddProperty(auto.PropertyId.ControlTypeProperty)
+    cond = uia.CreatePropertyCondition(_EXPAND_STATE, _EXPANDED)
+    return any(e.CachedControlType in _OPENERS
+               for e in _elements(box.Element.FindAllBuildCache(_TREE_DESCENDANTS, cond, req)))
+
+
+def _buttons_of(box) -> list[tuple[int, int, int, int]]:
+    """The rects of the buttons in the input box."""
+    uia = _uia()
+    req = uia.CreateCacheRequest()
+    req.AddProperty(auto.PropertyId.BoundingRectangleProperty)
+    cond = uia.CreatePropertyCondition(auto.PropertyId.ControlTypeProperty, auto.ControlType.ButtonControl)
+    rects = [e.CachedBoundingRectangle for e in _elements(box.Element.FindAllBuildCache(_TREE_DESCENDANTS, cond, req))]
+    return [(r.left, r.top, r.right, r.bottom) for r in rects if r.right > r.left and r.bottom > r.top]
+
+
+def beside_buttons(line: tuple[int, int, int, int], buttons) -> tuple[int, int, int, int]:
+    """The text line without its ends where the app has put buttons on it (Claude desktop's dictation)."""
+    left, top, right, bottom = line
+    middle = (left + right) // 2
+    for l, t, r, b in buttons:
+        if t < bottom and b > top and l < right and r > left:
+            if l > middle:
+                right = min(right, l - BUTTON_GAP)
+            elif r < middle:
+                left = max(left, r + BUTTON_GAP)
+    return left, top, right, bottom
 
 
 def pick_input(cands: list[tuple[object, str, str]], target: Target, has_box) -> object | None:
@@ -504,6 +557,7 @@ class ClaudeTracker(QThread):
         self._reading = False
         self._fielding = False
         self._covering = False
+        self._popup = False
         self._metrics: dict[str, tuple] = {}    # target name -> fieldreader.metrics of its empty field
         self._last_field: tuple[str, str] | None = None
 
@@ -673,6 +727,27 @@ class ClaudeTracker(QThread):
         c = auto.GetFocusedControl()
         return c if c is not None and cls._is_input(c, target) else None
 
+    @staticmethod
+    def _popup_open(hwnd: int, inp, box) -> bool:
+        """"Chameleon": is a menu or dialog of the app open at the input box? Such menus open upwards,
+        over the text line, and belong to the page, so our window would always lie on them."""
+        try:
+            if box is not None and _opened_in(box):
+                return True
+            if user32.GetForegroundWindow() != hwnd:
+                return False
+            b, c = (box or inp).BoundingRectangle, auto.GetFocusedControl()
+            for _ in range(12):
+                if c is None or (box is not None and auto.ControlsAreSame(c, box)):
+                    return False
+                if c.Element.CurrentAriaRole in POPUP_ROLES:
+                    r = c.BoundingRectangle
+                    return r.left < b.right and r.right > b.left
+                c = c.GetParentControl()
+        except Exception:
+            pass                                # gone meanwhile: the next look tells
+        return False
+
     @classmethod
     def _beside_cover(cls, inp, hwnd: int, target: Target):
         """Like _input_at, while our cover lies on the input: what is visible in the rest of the box?
@@ -812,7 +887,7 @@ class ClaudeTracker(QThread):
                             win, target, hwnd = auto.ControlFromHandle(fg), t, fg
                             inp, box = found.pop(fg, (None, None))
                             input_rect, self._measured_win, self._project = None, None, ""
-                            self._text_rect = None
+                            self._text_rect, self._popup = None, False
                             last_find, last_project = 0.0, 0.0
                             backoff.foreground(fg, now)
                             self._force_measure = True
@@ -836,7 +911,12 @@ class ClaudeTracker(QThread):
                         if now - last_focus > FOCUS_POLL_S:
                             last_focus = now
                             f = self._focused_input(hwnd, target)
-                            if f is not None and self._covering:
+                            popup = self._covering and inp is not None and self._popup_open(hwnd, inp, box)
+                            if popup != self._popup:    # told at once: the steps below can take a second
+                                self._popup = popup
+                                last_state = self._state(hwnd, input_rect, target)
+                                self.changed.emit(last_state)
+                            if f is not None and self._covering and not self._popup:
                                 self.focused.emit(f"{target.name}:{hwnd}", fieldreader.read(f, target.name) or "")
                             if f is not None and (inp is None or not auto.ControlsAreSame(f, inp)):
                                 inp, box = f, self._composer_box_ctrl(f, target)
@@ -865,7 +945,7 @@ class ClaudeTracker(QThread):
                             last_measure = now
                             self._force_measure = False
                             input_rect = self._box_rect(inp, box)
-                            if input_rect is not None and target.refind_s is None:
+                            if input_rect is not None and target.refind_s is None and not self._popup:
                                 # no regular search in an expensive tree: whether the kept element is
                                 # still valid is decided by the content visible at its position
                                 seen = self._input_at(inp, hwnd, target)
@@ -883,6 +963,8 @@ class ClaudeTracker(QThread):
                                 self._measured_win = _window_rect(hwnd)
                                 if self._covering:
                                     self._text_rect = self._text_area(inp, target)
+                                    if self._text_rect and box is not None:
+                                        self._text_rect = beside_buttons(self._text_rect, _buttons_of(box))
                         # 4) the end of the conversation (next-prompt suggestions): only for the
                         #    foreground window; a slow read is repeated less often
                         if self._reading and inp is not None and now >= next_conv and self._in_front(hwnd):
@@ -957,4 +1039,5 @@ class ClaudeTracker(QThread):
                      measured_win=self._measured_win if ok else None,
                      project=self._project, target=name,
                      text=self._text_rect if ok and self._covering else None,
-                     font=self._metrics[name][1] if self._covering and name in self._metrics else None)
+                     font=self._metrics[name][1] if self._covering and name in self._metrics else None,
+                     popup=ok and self._covering and self._popup)
