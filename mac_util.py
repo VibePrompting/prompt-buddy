@@ -113,7 +113,7 @@ except (OSError, AttributeError):
 
 def activate_pid(pid: int) -> None:
     """Brings an app to the front, ours or another. Since macOS 14 the ordinary calls are only requests
-    the system may ignore (2026-12-16, macOS 15: both were), so the old process call goes first."""
+    that the system may ignore, so the old process call goes first."""
     psn = _PSN()
     if _process is not None and _process.GetProcessForPID(pid, ctypes.byref(psn)) == 0 \
             and _process.SetFrontProcessWithOptions(ctypes.byref(psn), 1) == 0:     # 1: only its front window

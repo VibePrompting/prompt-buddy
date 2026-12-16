@@ -16,6 +16,8 @@ from collections import OrderedDict
 
 # uiautomation already sets the DPI mode; Qt's own attempt is just noise
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.window=false")
+# macOS: raising a window (the ghost, many times a second) must not bring the whole app to the front
+os.environ.setdefault("QT_MAC_SET_RAISE_PROCESS", "0")
 
 from PySide6.QtCore import (QElapsedTimer, QEvent, QLockFile, QPoint, QRect, QRectF, Qt,
                             QThread, QTimer, QUrl, QVariantAnimation, Signal)
