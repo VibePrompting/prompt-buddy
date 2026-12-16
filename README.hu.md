@@ -183,6 +183,8 @@ szellem menüjéből nyílnak, mint a „Csak a szellem” nézetben. Jó tudni:
   valamint az olyan gyorsbillentyűk, mint a Ctrl+N, az apphoz kerülnek.
 - Ha az app mezőjében már van szöveg (piszkozat, parancs), vagy a színe nem utánozható, a szövegmező félreáll, és a
   mező kiürüléséig minden úgy működik, mint a „Csak a szellem” nézetben.
+- Amíg az app egy menüje nyitva van a beviteli mezőnél (modell, erőfeszítés, „+”), a szövegmező és a szellem eltűnik;
+  a menü bezárásakor a szöveged visszajön.
 - Szöveg közben a „@” csak egy karakter: fájl említéséhez kezdd „@”-cal, vagy használd a „Csak a szellem” nézetet.
 - Minden beírt prompt az AI-szolgáltatódhoz kerül pontozásra; a prediktív szöveg a saját beállítását követi.
 

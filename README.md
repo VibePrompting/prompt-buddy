@@ -181,6 +181,8 @@ in Ghost only. Good to know:
   shortcuts such as Ctrl+N, go to the app.
 - If the app's own field has text (a draft, a command), or its colour cannot be matched, the text box steps aside
   and everything works as in Ghost only until the field is empty again.
+- While a menu of the app is open at the input box (model, effort, "+"), the text box and the ghost hide; your text
+  comes back when the menu closes.
 - In the middle of a text "@" is only a character: for file mentions start with "@", or use Ghost only.
 - Every prompt you type goes to your AI provider for scoring; predictive text follows its own setting.
 
