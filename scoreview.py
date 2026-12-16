@@ -7,7 +7,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QLinearGradient, QPainter
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 import theme
-from winutil import reduced_motion
+from osutil import reduced_motion
 
 HEIGHT = 66
 NUMBER_W = 84

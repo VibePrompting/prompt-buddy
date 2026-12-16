@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 import ghost
 import theme
-from winutil import reduced_motion
+from osutil import reduced_motion
 
 HEIGHT = 132
 BOX_H = 42

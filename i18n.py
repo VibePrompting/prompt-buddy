@@ -12,9 +12,15 @@ Usage: t("key", name=value). If the English text is missing, the Hungarian one i
 
 from __future__ import annotations
 
+import sys
+
 LANGS = {"en": "English", "hu": "Magyar"}
 DEFAULT_LANG = "en"
 _lang = DEFAULT_LANG
+# the same texts on macOS, in this order
+_MAC_TEXT = (("Ctrl+Shift+Space", "⌃⇧Space"), ("Ctrl+Space", "⌃Space"), ("Ctrl+", "⌘"), ("Alt+", "⌥"),
+             ("Windows Credential Manager", "macOS Keychain"), ("a Windows hitelesítő-tárába", "a macOS kulcskarikájába"),
+             ("a Windows csökkentett", "a macOS csökkentett"), ("If Windows asks", "If macOS asks"))
 
 
 def set_language(code: str) -> None:
@@ -31,6 +37,9 @@ def t(key: str, **kw) -> str:
     if pair is None:
         return key
     text = pair[1] if _lang == "en" and pair[1] else pair[0]
+    if sys.platform == "darwin":
+        for a, b in _MAC_TEXT:
+            text = text.replace(a, b)
     return text.format(**kw) if kw else text
 
 
@@ -529,6 +538,15 @@ _S: dict[str, tuple[str, str]] = {
     "t_pasted": ("Beillesztve.", "Pasted."),
     "t_field_changed": ("A szöveg közben megváltozott, ezért nem írtam bele.",
                         "The text has changed since, so nothing was inserted."),
+    "mac_perm_title": ("A Prompt Buddy engedélyre vár", "Prompt Buddy needs a permission"),
+    "mac_perm_text": (
+        "A Claude beviteli mezőjének követéséhez engedélyezd a Prompt Buddyt itt:\nRendszerbeállítások → Adatvédelem és "
+        "biztonság → Kisegítő lehetőségek.\n\nUtána a szellem magától megjelenik; ha nem, lépj ki a menüsorban, és "
+        "indítsd újra az appot.",
+        "To follow Claude's input box, allow Prompt Buddy in:\nSystem Settings → Privacy & Security → "
+        "Accessibility.\n\nThe ghost then appears by itself. If it does not, quit from the menu bar and open the app "
+        "again."),
+    "mac_perm_open": ("Beállítások megnyitása", "Open Settings"),
     "t_field_copied": ("Nem tudtam pontosan a helyére tenni. A vágólapra másoltam: Ctrl+V-vel beillesztheted.",
                        "It could not be placed exactly. It is on the clipboard: paste it with Ctrl+V."),
     "t_error": ("Átadási hiba: {err}", "Hand-over error: {err}"),

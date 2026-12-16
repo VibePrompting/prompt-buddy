@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QGraphicsDropShadowEffect, QHBoxLayout, QLabel, Q
                                QStyle, QStyleOption, QVBoxLayout, QWidget)
 
 import theme
-from winutil import reduced_motion
+from osutil import reduced_motion
 
 GLOW_PAD = 10      # the edge sticks out of the window by this much
 CARD_RADIUS = 16

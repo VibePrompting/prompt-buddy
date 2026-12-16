@@ -93,6 +93,7 @@ GMEM_MOVEABLE = 0x0002
 KEYEVENTF_KEYUP = 0x0002
 VK_CONTROL, VK_RETURN, VK_A, VK_V = 0x11, 0x0D, 0x41, 0x56
 VK_END, VK_HOME = 0x23, 0x24
+VK_SHIFT, VK_MENU = 0x10, 0x12
 
 
 def _open_clipboard(retries: int = 10) -> bool:
@@ -159,8 +160,9 @@ def keys_held() -> bool:
     return any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04, 0x10, 0x11, 0x12, 0x5B, 0x5C))
 
 
-def grab_screen(x: int, y: int, w: int, h: int) -> bytes | None:
-    """The screen's pixels in a rect (physical px) as BGRX rows from top to bottom."""
+def grab_screen(x: int, y: int, w: int, h: int, _hwnd: int = 0) -> bytes | None:
+    """The screen's pixels in a rect (physical px) as BGRX rows from top to bottom.
+    (`_hwnd`, the window meant, matters only on macOS.)"""
     if w <= 0 or h <= 0:
         return None
     screen = user32.GetDC(None)

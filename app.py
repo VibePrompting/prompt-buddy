@@ -23,7 +23,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFont, QGuiApplication, QIc
                            QPixmap, QTextCharFormat, QTextCursor)
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QFormLayout, QFrame,
                                QHBoxLayout, QLabel, QLayout, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QPlainTextEdit, QPushButton,
+                               QListWidgetItem, QMenu, QMessageBox, QPlainTextEdit, QPushButton,
                                QScrollArea, QStackedWidget, QSystemTrayIcon, QTextBrowser,
                                QTextEdit, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
@@ -60,11 +60,15 @@ from ghostpreview import GhostPreview
 from guidecard import GuideBar, ScoreChip, SpeechBubble
 from i18n import t
 from scoreview import ScoreView
-from tracker import (ClaudeTracker, PassKey, State, assistant_of, frame_rect, project_input, project_text,
-                     window_rect)
-from winevents import WindowWatcher
-from winutil import (foreground_is, grab_screen, key_combo, keys_held, reduced_motion, set_foreground,
-                     type_char)
+from osutil import (IS_MAC, VK_CONTROL, VK_MENU, VK_SHIFT, foreground_is, grab_screen, key_combo, keys_held,
+                    reduced_motion, set_foreground, type_char)
+from surfaces import PassKey, State, assistant_of, project_input, project_text
+if IS_MAC:
+    import mac_util
+    from mac_tracker import ClaudeTracker, WindowWatcher, frame_rect, window_rect
+else:
+    from tracker import ClaudeTracker, frame_rect, window_rect
+    from winevents import WindowWatcher
 
 COVER_TICK_MS = 600         # "Chameleon": how often the box's colour is read and the cover may come back
 MERGE_S = 1.5               # keys found in the app's field this soon after we took the keyboard were meant for us
@@ -255,6 +259,8 @@ def _is_answered(q: dict) -> bool:
 
 def to_logical(x: int, y: int) -> tuple[float, float]:
     """Physical pixels -> Qt logical pixels using the scale of the screen at the point."""
+    if IS_MAC:                                  # macOS measures windows in points already
+        return float(x), float(y)
     screen = QGuiApplication.screenAt(QPoint(x, y)) or QGuiApplication.primaryScreen()
     dpr = screen.devicePixelRatio()
     return x / dpr, y / dpr
@@ -1047,7 +1053,7 @@ class SettingsDialog(QDialog):
     @staticmethod
     def _open_log() -> None:
         journal.LOG_DIR.mkdir(parents=True, exist_ok=True)
-        os.startfile(journal.LOG_DIR)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(journal.LOG_DIR)))
 
     def _test_jev(self) -> None:
         """Key and connection test. Also tries a key that is not saved yet (uses the entered one
@@ -1911,6 +1917,8 @@ class InputPanel(QWidget):
                     return True
             # skill suggestions: their own key (Tab belongs to predictive text, the blue suggestion and the guided
             # card), so it works in every theme and next to every other suggestion
+            if IS_MAC and key == Qt.Key_Space and mods & Qt.MetaModifier:     # ⌘Space belongs to Spotlight
+                mods = mods & ~Qt.MetaModifier | Qt.ControlModifier
             if key == Qt.Key_Space and self._rec and \
                     mods & ~Qt.KeypadModifier in (Qt.ControlModifier, Qt.ControlModifier | Qt.ShiftModifier):
                 if mods & Qt.ShiftModifier:
@@ -3550,7 +3558,8 @@ class InputPanel(QWidget):
         empty = self.edit.document().isEmpty()
         if key in (Qt.Key_Shift, Qt.Key_Control, Qt.Key_Alt, Qt.Key_AltGr, Qt.Key_Meta, Qt.Key_CapsLock):
             return None
-        if ctrl and alt or text and text.isprintable() and not ctrl and not alt:     # AltGr types characters
+        # AltGr types characters, and so does the Option key on macOS
+        if ctrl and alt or text and text.isprintable() and not ctrl and (IS_MAC or not alt):
             now = time.monotonic()
             if empty and (text in ("/", "@") or now < self._handing):   # the app's own command and file lists;
                 self._handing = now + HANDING_S                         # letters typed right after go there too
@@ -3578,7 +3587,8 @@ class InputPanel(QWidget):
             return None
         vk = event.nativeVirtualKey()
         if vk and not event.isAutoRepeat():
-            held = [v for on, v in ((ctrl, 0x11), (alt, 0x12), (bool(mods & Qt.ShiftModifier), 0x10)) if on]
+            shift = bool(mods & Qt.ShiftModifier)
+            held = [v for on, v in ((ctrl, VK_CONTROL), (alt, VK_MENU), (shift, VK_SHIFT)) if on]
             self.pass_key.emit((*held, vk), "")
         return True
 
@@ -4060,6 +4070,8 @@ class Controller:
         self.tracker.set_field_reading(bool(kind))
         self.tracker.set_covering(kind == "cover")
         if kind == "cover":
+            if IS_MAC:
+                mac_util.can_see_screen(ask=True)       # the box's colour is read from the screen
             self._cover_timer.start()
         else:
             self._cover_timer.stop()
@@ -4084,7 +4096,7 @@ class Controller:
             return None
         left, top, right, bottom = rects[1]
         w, h = right - left, bottom - top
-        pixels = grab_screen(left, top, w, h)
+        pixels = grab_screen(left, top, w, h, self.state.hwnd)
         if not pixels:
             return None
         skip = []
@@ -4465,6 +4477,8 @@ def start_tool_keywords(cfg: dict) -> None:
 
 def main() -> int:
     app = QApplication(sys.argv)
+    if IS_MAC:
+        mac_util.prepare(app)
     cfg = config.load()
     i18n.set_language(cfg.get("ui_lang", "en"))
     try:
@@ -4498,6 +4512,11 @@ def main() -> int:
         tracker.changed.connect(lambda s: print(s, flush=True))
         tracker.delivered.connect(lambda ok, m: print("deliver:", ok, m, flush=True))
     tracker.start()
+    if IS_MAC and not mac_util.ask_trust():
+        box = QMessageBox(QMessageBox.Information, t("mac_perm_title"), t("mac_perm_text"))
+        box.addButton(t("mac_perm_open"), QMessageBox.AcceptRole).clicked.connect(lambda: mac_util.open_privacy())
+        box.setWindowFlag(Qt.WindowStaysOnTopHint)
+        box.open()
     # on quit the unsent prompt left in the panel is saved too; Windows
     # sign-out/shutdown arrives with the commitDataRequest signal (before quitting)
     app.aboutToQuit.connect(controller.panel.flush_on_exit)

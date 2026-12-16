@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
-CFG_DIR = Path(os.environ.get("APPDATA", str(Path.home()))) / "PromptBuddy"
+CFG_DIR = (Path.home() / "Library/Application Support" if sys.platform == "darwin"
+           else Path(os.environ.get("APPDATA", str(Path.home())))) / "PromptBuddy"
 CFG_PATH = CFG_DIR / "config.json"
 KEYRING_SERVICE = "PromptBuddy"
 

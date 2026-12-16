@@ -7,6 +7,7 @@ env/
 build/
 dist/
 *.spec
+!packaging/mac/PromptBuddy.spec
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
