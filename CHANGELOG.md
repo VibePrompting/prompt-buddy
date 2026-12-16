@@ -12,6 +12,9 @@ All notable changes to Prompt Buddy are listed here. Versions follow
   in-text suggestions, predictive text and **Tab** work without a visible panel. Enter sends, Shift+Enter starts
   a new line.
 
+- **macOS test version** (macOS 14 or newer): follows the Claude app, claude.ai and chatgpt.com in a browser, and
+  Claude Code in VS Code. Not yet tried in the real apps.
+
 ### Changed
 - The ghost's blue and yellow dots are now a small twinkling spark (suggestions for the next prompt are ready)
   and a small speech bubble (you can rate the last answer), in the ghost's own colour.

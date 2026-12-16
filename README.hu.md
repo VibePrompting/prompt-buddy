@@ -219,7 +219,10 @@ kulcsszavaiból jönnek, a szövegjóslás a helyi szókincsből. Az ajánló is
 
 ## Követelmények
 
-- **Windows 10 vagy 11.** A program a Windows UI Automationt használja, más rendszeren nem fut.
+- **Windows 10 vagy 11.** A program a Windows UI Automationt használja.
+- **Macen** (macOS 14-től) egy első tesztverzió érhető el: [letöltés és telepítési útmutató](https://github.com/VibePrompting/prompt-buddy/releases/tag/v0.2.0-mac.1). A valódi
+  appokban még nem próbáltuk ki. Kisegítő lehetőségek engedély kell hozzá, a Kaméleonhoz Képernyőfelvétel is; a
+  **Ctrl** helyett a **⌘** billentyűt használd.
 - **Python 3.14.** Ezen tesztelve; régebbi verziókon nincs kipróbálva.
 - **API-kulcs az AI-funkciókhoz** (pontozás, kérdések, javaslatok, átírás), ezek egyike:
   - **Anthropic**-kulcs (<https://console.anthropic.com>), vagy
@@ -448,6 +451,8 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | Fájl | Feladat |
 |---|---|
 | `app.py` | a felület: panel, szellem-figura, beállítások, tálcaikon, belépési pont |
+| `surfaces.py`, `osutil.py` | a Windows és a macOS közös része: a támogatott appok és a rendszersegédek kiválasztása |
+| `mac_tracker.py`, `mac_util.py`, `packaging/mac/` | macOS: a beviteli mező követése, ablakok és billentyűk, az app csomagja |
 | `chameleon.py` | „Kaméleon”: a szövegmező az app mezőjén, és a mező színének leolvasása |
 | `fieldreader.py`, `fixlist.py` | „Csak a szellem”: az app saját mezőjének olvasása és módosítása; a javaslatok listája |
 | `ghost.py`, `ghostpreview.py` | a szellem: rajz, színek, mozdulatok és a beállítások előnézete |

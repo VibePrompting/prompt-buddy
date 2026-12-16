@@ -215,9 +215,23 @@ suggestions work offline too.
 
 ---
 
+## macOS (test version)
+
+There is a first test version for macOS 14 or newer: [download and install guide](https://github.com/VibePrompting/prompt-buddy/releases/tag/v0.2.0-mac.1).
+It follows the Claude app, claude.ai and chatgpt.com in a browser, and Claude Code in VS Code. It was checked
+automatically on a page that imitates claude.ai, not yet in the real apps. The ChatGPT desktop app for Mac is not
+supported. With **Ctrl** shortcuts press **⌘** instead.
+
+It needs the **Accessibility** permission (to find the input box and to insert text), and for the Chameleon
+appearance **Screen Recording** (to read the input box's colour). To build it yourself on a Mac:
+`python -m pip install -r requirements.txt pyinstaller`, then
+`python -m PyInstaller --noconfirm packaging/mac/PromptBuddy.spec`.
+
 ## Requirements
 
-- **Windows 10 or 11.** Prompt Buddy uses Windows UI Automation and does not run on other systems.
+These are for Windows; the Mac app brings its own Python.
+
+- **Windows 10 or 11.** Prompt Buddy uses Windows UI Automation; for a Mac see above.
 - **Python 3.14.** Tested on this version; older versions have not been tried.
 - **An API key for the AI features** (scoring, questions, suggestions, rewrite), one of:
   - an **Anthropic** key (<https://console.anthropic.com>), or
@@ -449,6 +463,8 @@ prints the time of every input search as a `[find]` line.
 | File | Responsibility |
 |---|---|
 | `app.py` | the interface: panel, ghost figure, settings, tray icon, entry point |
+| `surfaces.py`, `osutil.py` | what Windows and macOS share: the supported apps, and the choice of system helpers |
+| `mac_tracker.py`, `mac_util.py`, `packaging/mac/` | macOS: following the input box, windows and keys, the app bundle |
 | `chameleon.py` | "Chameleon": the text box on the app's field, and reading the field's colour |
 | `fieldreader.py`, `fixlist.py` | "Ghost only": reading and changing the app's own field; the suggestions as a list |
 | `ghost.py`, `ghostpreview.py` | the ghost: pixel art, colours, moves and the Settings preview |
