@@ -169,6 +169,26 @@ def paint_bang(p: QPainter, x: float, y: float, cell: float) -> None:
     _fill_rows(p, x, y, cell, _BANG, {"W": QColor("#ff6b6b")})
 
 
+_SPARK = ((".....", ".....", "..W..", ".....", "....."), (".....", "..W..", ".WWW.", "..W..", "....."))
+_NOTE = (".WWWWW.", "WWWWWWW", "WEWEWEW", ".WWWWW.", ".W.....")
+SPARK_MS = 900          # the spark's twinkle: small and big in turns
+
+
+def paint_signs(p: QPainter, x: float, y: float, cell: float, colors: tuple, suggest: bool, note: bool,
+                big: bool, left: bool) -> None:
+    """The signs beside the head of the ghost at (x, y), in its own colours: a twinkling spark
+    (suggestions for the next prompt are ready) and a small speech bubble (the last answer can be
+    rated). One sign sits on the right, or with `left` on the left; with both, the spark is on the left
+    (with `left` only the spark shows)."""
+    col = {"W": colors[0], "E": colors[1]}
+    if suggest:
+        on_left = left or note
+        _fill_rows(p, x + (-4 if on_left else 11) * cell, y - 5 * cell, cell, _SPARK[1 if big else 0], col)
+    if note and not (left and suggest):
+        rows = [r[::-1] for r in _NOTE] if left else _NOTE
+        _fill_rows(p, x + (-4 if left else 9) * cell, y - 5 * cell, cell, rows, col)
+
+
 # -- poses ----------------------------------------------------------------------
 DURATION_MS = {"hop": 800, "flip": 950, "freak": 1100}
 # where the pose turns and scales around, as a fraction of the ghost (x, y)

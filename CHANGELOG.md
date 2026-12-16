@@ -12,6 +12,10 @@ All notable changes to Prompt Buddy are listed here. Versions follow
   in-text suggestions, predictive text and **Tab** work without a visible panel. Enter sends, Shift+Enter starts
   a new line.
 
+### Changed
+- The ghost's blue and yellow dots are now a small twinkling spark (suggestions for the next prompt are ready)
+  and a small speech bubble (you can rate the last answer), in the ghost's own colour.
+
 ## [0.1.0] – 2026-12-01
 
 First public release.

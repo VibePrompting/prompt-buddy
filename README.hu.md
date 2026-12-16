@@ -84,7 +84,7 @@ a saját szókincsedből (helyben, ingyen, offline is) és választhatóan egy A
 ### Következő-prompt javaslatok
 Amikor a Claude vagy a ChatGPT befejezi a válaszát, a Prompt Buddy kiolvassa a beszélgetés végét, és
 **1–3 rövid javaslatot készít a következő promptodra**: azt az üzenetet, amit a legvalószínűbben
-írnál, a saját szavaiddal. Felhasználja, amit rólad tud: a korábbi promptjaidat, a kontextuskártyáidat és a projektet. A **kék pötty a szellemen**
+írnál, a saját szavaiddal. Felhasználja, amit rólad tud: a korábbi promptjaidat, a kontextuskártyáidat és a projektet. A szellem melletti kis **szikra**
 jelzi, hogy elkészültek; nyisd meg a panelt, és az üres beviteli mező fölött látod őket. A **Tab** az
 elsőt fogadja el, az **Alt+1…3** a választottat. Elfogadás után semmi sem indul magától (prediktív
 szöveg, pontozás, kérdések, javítások), amíg magad bele nem írsz. A javaslat sosem írja felül a

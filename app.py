@@ -75,8 +75,7 @@ PASS_REST_S = 1.0           # after a key handed to the app its field keeps the 
 PANEL_PAD = 14      # transparent edge of the panel; the frame glows in it
 RESIZE_SETTLE_MS = 150
 SUGG_KEPT_MAX = 8   # windows whose last next-prompt suggestions are kept
-RED, AMBER, GREEN = "#ff7b7b", "#e6c35c", "#7fd99a"   # colours of the native settings window and of the dot
-SUGGEST_DOT = "#7cb8ff"     # the ghost's second dot: next-prompt suggestions are ready
+RED, GREEN = "#ff7b7b", "#7fd99a"       # colours of the native settings window
 
 
 class SuggestionBubble(QFrame):
@@ -471,12 +470,12 @@ class Bubble(QWidget):
             self.react("hop")
 
     def set_pending(self, pending: bool) -> None:
-        """Small dot: the previous sent prompt is waiting for feedback."""
+        """Small speech bubble: the previous sent prompt is waiting for feedback."""
         self._pending = pending
         self._update_tip()
 
     def set_suggest(self, ready: bool) -> None:
-        """Second dot (opposite corner): suggestions for the next prompt are ready."""
+        """Twinkling spark: suggestions for the next prompt are ready."""
         self._suggest = ready
         self._update_tip()
 
@@ -489,15 +488,12 @@ class Bubble(QWidget):
         p = QPainter(self)
         ghost.paint_ghost_window(p, self._brain, self._colors, self._gx, self._gy, self._w, self._h,
                            self._now(), "off" if self._brain.held else self._motion())
-        d = self._w * 0.3                              # the two dots at the ghost's top corners
-        p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(Qt.NoPen)
-        if self._pending:
-            p.setBrush(QColor(AMBER))
-            p.drawEllipse(QRectF(self._gx + self._w - d * 0.6, self._gy - d * 0.4, d, d))
-        if self._suggest:
-            p.setBrush(QColor(SUGGEST_DOT))
-            p.drawEllipse(QRectF(self._gx - d * 0.4, self._gy - d * 0.4, d, d))
+        b = self._brain
+        if not b.action:                               # a jump takes the whole headroom
+            still = b.held or self._motion() == "off"
+            ghost.paint_signs(p, self._gx, self._gy, self._cell, self._colors, self._suggest, self._pending,
+                              big=still or int(self._now() // ghost.SPARK_MS) % 2 == 0,
+                              left=b.thinking or b.sleeping)     # the cloud and the "z"s are on the right
 
     def enterEvent(self, _event) -> None:
         self._hover = True

@@ -428,10 +428,10 @@ _S: dict[str, tuple[str, str]] = {
                         "Prompts tagged #private (or #privát) never go to the vault."),
     "s_complete": ("Prediktív szöveg (Tab)", "Predictive text (Tab)"),
     "s_next_suggest": ("Következő-prompt javaslatok", "Next-prompt suggestions"),
-    "s_next_suggest_tip": ("A válasz végén 2–3 javaslat a következő promptodra (pötty a szellemen). "
+    "s_next_suggest_tip": ("A válasz végén 2–3 javaslat a következő promptodra (szikra a szellem mellett). "
                            "Ehhez a beszélgetés vége (az utolsó válasz és az utolsó üzeneted) is a "
                            "választott szolgáltatóhoz megy; válaszonként egy olcsó hívás.",
-                           "After each answer, 2–3 suggestions for your next prompt (a dot on the ghost). "
+                           "After each answer, 2–3 suggestions for your next prompt (a spark beside the ghost). "
                            "The end of the conversation (the last answer and your last message) is sent "
                            "to the chosen provider for this; one cheap call per answer."),
     "s_complete_ai": ("Helyi szókincs + AI-mondatbefejezés", "Local vocabulary + AI sentence completion"),

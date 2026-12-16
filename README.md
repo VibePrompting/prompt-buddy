@@ -82,7 +82,7 @@ sources: your own vocabulary (local, free, works offline) and, optionally, AI se
 ### Next-prompt suggestions
 When Claude or ChatGPT finishes an answer, Prompt Buddy reads the end of the conversation and prepares
 **1–3 short suggestions for your next prompt**: the message you would most likely type, in your own
-words. They use what Prompt Buddy knows about you: your earlier prompts, your context cards and the project. A **blue dot on the ghost** shows
+words. They use what Prompt Buddy knows about you: your earlier prompts, your context cards and the project. A small **spark beside the ghost** shows
 that they are ready; open the panel and they are listed above the empty input box. **Tab** takes the
 first one, **Alt+1…3** the one you choose. After you accept one, nothing runs on its own (no
 predictive text, scoring, questions or fixes) until you type something yourself. Suggestions never
