@@ -174,7 +174,19 @@ Hét panel-téma közül választhatsz: Hajnali üveg, Vajpapír, Sötétkék ha
 kék, Tiszta kártya, Hajnali keret, Beszélő szellem. Van sötét mód is. Az „irányított” témák
 (Tiszta kártya, Hajnali keret, Beszélő szellem) lépésenként, egyenként mutatják a teendőt.
 
-A **Csak a szellem** a nyolcadik, láthatatlan megjelenés: a beviteli dobozon nincs semmi, közvetlenül az app
+A **Kaméleon** olyan láthatatlan megjelenés, amelyben a szövegbe rajzolt segítség is megmarad: a Prompt Buddy
+szövegmezője az app szövegsorán fekszik, és átveszi a színét és a betűjét, így csak a szellem látszik. A funkciók a
+szellem menüjéből nyílnak, mint a „Csak a szellem” nézetben. Jó tudni:
+
+- **Az Enter küld, a Shift+Enter új sort kezd** (csak itt). Az **Esc** elküldés nélkül az app mezőjébe teszi a szöveget.
+- Magától átveszi a billentyűzetet, amikor az app üres mezője kapná meg. Az első karakterként beírt „/” vagy „@”,
+  valamint az olyan gyorsbillentyűk, mint a Ctrl+N, az apphoz kerülnek.
+- Ha az app mezőjében már van szöveg (piszkozat, parancs), vagy a színe nem utánozható, a szövegmező félreáll, és a
+  mező kiürüléséig minden úgy működik, mint a „Csak a szellem” nézetben.
+- Szöveg közben a „@” csak egy karakter: fájl említéséhez kezdd „@”-cal, vagy használd a „Csak a szellem” nézetet.
+- Minden beírt prompt az AI-szolgáltatódhoz kerül pontozásra; a prediktív szöveg a saját beállítását követi.
+
+A **Csak a szellem** a másik láthatatlan megjelenés: a beviteli dobozon nincs semmi, közvetlenül az app
 saját mezőjébe írsz, és csak a szellem látszik. Rákattintva menü nyílik (Átírás, Javaslatok, Kérdések, Pontszám,
 Mód, Mentett promptok, Beállítások …), a kártyái a szellem fölött jelennek meg. Amit elfogadsz, elküldés nélkül
 bekerül az app mezőjébe; ha közben tovább írtál, nem ír bele semmit. Jó tudni:
@@ -436,6 +448,7 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | Fájl | Feladat |
 |---|---|
 | `app.py` | a felület: panel, szellem-figura, beállítások, tálcaikon, belépési pont |
+| `chameleon.py` | „Kaméleon”: a szövegmező az app mezőjén, és a mező színének leolvasása |
 | `fieldreader.py`, `fixlist.py` | „Csak a szellem”: az app saját mezőjének olvasása és módosítása; a javaslatok listája |
 | `ghost.py`, `ghostpreview.py` | a szellem: rajz, színek, mozdulatok és a beállítások előnézete |
 | `tracker.py`, `winevents.py`, `winutil.py` | a Claude és a ChatGPT ablakainak és beviteli mezőjének követése (UI Automation) |

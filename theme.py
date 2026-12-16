@@ -134,6 +134,8 @@ THEMES: dict[str, dict] = {
     ),
     # Nothing on the input box: the ghost, its menu and a small card above it (see DISCREET)
     "ghost_only": _light_card(**_TOOLBAR, glow_min=50, glow_max=90),
+    # "Ghost only" plus an invisible text box over the app's own, in the app's colour (see DISCREET)
+    "chameleon": _light_card(**_TOOLBAR, glow_min=50, glow_max=90),
     # The earlier look: blue-purple glass, the score's colour follows its value
     "classic": {
         **_TOOLBAR,
@@ -299,6 +301,7 @@ DARK: dict[str, dict] = {
     "talking_ghost": _light_card(**_DARK_CARD, guided=_guided(**{
         **_DARK_GUIDE, **_SPEECH_GUIDE, "x_text": "#dfe5f2"})),
     "ghost_only": _light_card(**{**_DARK_CARD, **_TOOLBAR, "glow_min": 40, "glow_max": 80}),
+    "chameleon": _light_card(**{**_DARK_CARD, **_TOOLBAR, "glow_min": 40, "glow_max": 80}),
     "butter_paper": {
         **THEMES["butter_paper"],
         "card_bg": "rgba(32, 31, 24, 250)", "card_border": "rgba(255, 255, 235, 60)",
@@ -324,13 +327,15 @@ DARK: dict[str, dict] = {
 
 # they appear in this order in the settings
 ORDER = ("clean_card", "dawn_frame", "talking_ghost",
-         "dawn_glass", "butter_paper", "dawn_accent", "classic", "ghost_only")
+         "dawn_glass", "butter_paper", "dawn_accent", "classic", "chameleon", "ghost_only")
 
-# appearances that show no panel on the input box. "ghost": the user types into the app's own field
-DISCREET = {"ghost_only": "ghost"}
+# appearances that show no panel on the input box. "ghost": the user types into the app's own field;
+# "cover": into our text box, which lies on the app's and looks like it
+DISCREET = {"ghost_only": "ghost", "chameleon": "cover"}
 
 _current = DEFAULT
 _dark = False
+_tone: bool | None = None       # "cover" only: whether the chat app is dark (None: not known yet)
 
 
 def resolve(theme_id: object) -> str:
@@ -362,8 +367,16 @@ def is_dark() -> bool:
     return _dark
 
 
+def set_tone(dark: bool | None) -> bool:
+    """"Chameleon" follows the chat app's brightness, not the dark mode setting. True if it changed."""
+    global _tone
+    changed, _tone = dark != _tone, dark
+    return changed
+
+
 def current() -> dict:
-    return DARK.get(_current, THEMES[_current]) if _dark else THEMES[_current]
+    dark = _tone if _tone is not None and discreet() == "cover" else _dark
+    return DARK.get(_current, THEMES[_current]) if dark else THEMES[_current]
 
 
 def level_of(score: float | None) -> float:

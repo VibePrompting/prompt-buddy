@@ -262,17 +262,20 @@ def test_menu_and_cards() -> None:
 class FakeTracker(QObject):
     changed, delivered = Signal(object), Signal(bool, str)
     conversation, field = Signal(str, str, bool), Signal(str, str)
-    replaced = Signal(bool, str, object)
+    replaced, focused = Signal(bool, str, object), Signal(str, str)
 
     def __init__(self) -> None:
         super().__init__()
         self.fielding = None
+        self.passed = []
 
     def deliver(self, *_a): pass
     def remeasure(self): pass
     def set_reading(self, _on): pass
     def replace(self, _job): pass
     def set_field_reading(self, on): self.fielding = on
+    def set_covering(self, on): self.covering = on
+    def pass_key(self, job): self.passed.append(job)
 
 
 def test_controller() -> None:

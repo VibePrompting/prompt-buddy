@@ -1,7 +1,8 @@
 """Reading the chat app's own input field, and selecting a part of it (UI Automation).
 
 Used by the "Ghost only" appearance, where the user types into the app's field and Prompt Buddy
-has no text box of its own. Runs on the tracker's thread.
+has no text box of its own, and by "Chameleon", whose cover needs the field's font and text area.
+Runs on the tracker's thread.
 
 Measured on 2026-12-15: a read takes 1–3 ms; an empty ProseMirror field (Claude desktop, ChatGPT)
 reads as a single line break, and its blank lines are missing from the text, so a fix replaces only
@@ -87,3 +88,24 @@ def has_chip(inp) -> bool:
                    for c in _nodes(inp, [_MAX_NODES]))
     except Exception:
         return False
+
+
+_FONT_NAME, _FONT_SIZE = 40005, 40006        # UIA text attribute ids
+_DEFAULT_FONT = ("Segoe UI", 11.0)
+
+
+def metrics(inp) -> tuple[tuple[int, int, int, int], tuple[str, float]] | None:
+    """Of an EMPTY field: how far its first line is from the field's left, top, right and bottom edge
+    (physical px), and its font (family, points). None if it cannot be read right now."""
+    try:
+        r = inp.BoundingRectangle
+        c = next((c.BoundingRectangle for c in inp.GetChildren()
+                  if c.BoundingRectangle.bottom > c.BoundingRectangle.top), r)
+        rng = inp.GetTextPattern().DocumentRange.textRange
+        name, size = rng.GetAttributeValue(_FONT_NAME), rng.GetAttributeValue(_FONT_SIZE)
+        font = (name if isinstance(name, str) and name else _DEFAULT_FONT[0],
+                float(size) if isinstance(size, (int, float)) and size > 0 else _DEFAULT_FONT[1])
+        inset = tuple(max(0, v) for v in (c.left - r.left, c.top - r.top, r.right - c.right, r.bottom - c.bottom))
+        return inset, font
+    except Exception:
+        return None

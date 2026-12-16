@@ -172,7 +172,19 @@ Seven panel themes: Dawn glass, Butter paper, Navy with a dawn accent, Original 
 Dawn frame, Talking ghost. There is also a dark mode. The "guided" themes (Clean card, Dawn frame,
 Talking ghost) show one step at a time.
 
-**Ghost only** is an eighth, invisible appearance: nothing lies on the input box, you type straight into
+**Chameleon** is an invisible appearance that keeps the in-text help: Prompt Buddy's text box lies on the app's
+own text line and takes its colour and font, so you only see the ghost. Functions open from the ghost's menu, as
+in Ghost only. Good to know:
+
+- **Enter sends, Shift+Enter starts a new line** (only here). **Esc** puts the text into the app's field unsent.
+- It takes the keyboard by itself when the app's empty field has it. "/" or "@" as the first character, and
+  shortcuts such as Ctrl+N, go to the app.
+- If the app's own field has text (a draft, a command), or its colour cannot be matched, the text box steps aside
+  and everything works as in Ghost only until the field is empty again.
+- In the middle of a text "@" is only a character: for file mentions start with "@", or use Ghost only.
+- Every prompt you type goes to your AI provider for scoring; predictive text follows its own setting.
+
+**Ghost only** is the other invisible appearance: nothing lies on the input box, you type straight into
 the app's own field, and only the ghost is there. A click on it opens a menu (Rewrite, Suggestions,
 Questions, Score, Mode, Saved prompts, Settings …); its cards open above the ghost. What you accept goes
 into the app's field, unsent; if you have typed meanwhile, nothing is inserted. Good to know:
@@ -437,6 +449,7 @@ prints the time of every input search as a `[find]` line.
 | File | Responsibility |
 |---|---|
 | `app.py` | the interface: panel, ghost figure, settings, tray icon, entry point |
+| `chameleon.py` | "Chameleon": the text box on the app's field, and reading the field's colour |
 | `fieldreader.py`, `fixlist.py` | "Ghost only": reading and changing the app's own field; the suggestions as a list |
 | `ghost.py`, `ghostpreview.py` | the ghost: pixel art, colours, moves and the Settings preview |
 | `tracker.py`, `winevents.py`, `winutil.py` | following the Claude and ChatGPT windows and input box (UI Automation) |
