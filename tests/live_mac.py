@@ -134,6 +134,9 @@ def main() -> int:
         check("… on the box's top edge", abs(b.bottom() - i[1]) < 6 and i[0] <= b.left() <= i[2], f"{b} {i}")
         c.toggle_panel()
         check("the panel takes the keyboard", wait(lambda: p.isVisible() and p.edit.hasFocus()))
+        tr.delivered.connect(lambda ok, msg: print("  delivered:", ok, msg, flush=True))
+        QTest.qWait(500)
+        print("  in front:", mt._name(mu.front_pid()), "active:", mu.NSApp.isActive(), flush=True)
         type_text("Hello from the panel")
         check("typing goes into it", p.edit.toPlainText() == "Hello from the panel", repr(p.edit.toPlainText()))
         shot("2-panel")
@@ -144,6 +147,7 @@ def main() -> int:
         p.apply_theme("ghost_only")
         mu.activate_pid(proc.pid)
         QTest.qWait(800)
+        print("  in front:", mt._name(mu.front_pid()), "active:", mu.NSApp.isActive(), flush=True)
         type_text("one shrot line")
         check("the app's field is read", wait(lambda: p.edit.toPlainText() == "one shrot line"),
               repr(p.edit.toPlainText()))

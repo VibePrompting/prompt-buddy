@@ -107,9 +107,26 @@ def activate_pid(pid: int) -> None:
             app.activateWithOptions_(2)         # NSApplicationActivateIgnoringOtherApps
 
 
+class _PSN(ctypes.Structure):
+    _fields_ = [("high", ctypes.c_uint32), ("low", ctypes.c_uint32)]
+
+
+def _activate_self() -> None:
+    """Since macOS 14 an app may not simply activate itself (our window would get the keys while the chat
+    app stays "in front"); the old process call still does it."""
+    if not NSApp.isActive():
+        try:
+            lib = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+            psn = _PSN(0, 2)                    # kCurrentProcess
+            lib.SetFrontProcessWithOptions(ctypes.byref(psn), 1)       # only the front window
+        except (OSError, AttributeError):
+            pass
+        NSApp.activateIgnoringOtherApps_(True)
+
+
 def set_foreground(hwnd: int) -> None:
     if hwnd >= _VIEW_MIN:
-        NSApp.activateIgnoringOtherApps_(True)
+        _activate_self()
         win = _ns_window(hwnd)
         if win is not None:
             win.makeKeyAndOrderFront_(None)
@@ -119,7 +136,8 @@ def set_foreground(hwnd: int) -> None:
 
 def foreground_is(hwnd: int) -> bool:
     if hwnd >= _VIEW_MIN:
-        return bool(NSApp.isActive())
+        win = _ns_window(hwnd)
+        return win is not None and bool(win.isKeyWindow())
     return bool(hwnd) and front_pid() == window_pid(hwnd)
 
 
@@ -130,6 +148,7 @@ def float_everywhere(view: int) -> None:
         if win.respondsToSelector_("setHidesOnDeactivate:"):
             win.setHidesOnDeactivate_(False)
         win.setCollectionBehavior_(1 | 256)     # CanJoinAllSpaces | FullScreenAuxiliary
+        win.setHasShadow_(False)                # the cover must not stand out from the app's box
 
 
 # -- keys -----------------------------------------------------------------------
