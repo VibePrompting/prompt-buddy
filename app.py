@@ -2105,6 +2105,8 @@ class InputPanel(QWidget):
             # without a flash) we measure again; the resized signal also puts the bottom edge in place.
             self._do_relayout()
         self.raise_()
+        if IS_MAC:                              # there a window cannot take the keyboard from another app
+            set_foreground(int(self.winId()))
         self.activateWindow()
         (self.search if self.page_saved.isVisible() else self.edit).setFocus()
 
@@ -4200,6 +4202,8 @@ class Controller:
         self.panel_wanted = True
         self.apply()
         self.panel.raise_()
+        if IS_MAC:
+            set_foreground(int(self.panel.winId()))
         self.panel.activateWindow()
 
     def _hold_ghost(self) -> None:

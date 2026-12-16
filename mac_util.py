@@ -219,7 +219,10 @@ def prepare(app) -> None:
     class Floating(QObject):
         def eventFilter(self, obj, event) -> bool:
             kind = event.type()
-            if kind in (QEvent.Type.Polish, QEvent.Type.Show) and obj.isWidgetType() and obj.isWindow() \
+            if kind == QEvent.Type.Show and obj.isWidgetType() and obj.isWindow() \
+                    and obj.windowType() == Qt.WindowType.Dialog:
+                set_foreground(int(obj.winId()))            # Settings, the permission message
+            elif kind in (QEvent.Type.Polish, QEvent.Type.Show) and obj.isWidgetType() and obj.isWindow() \
                     and obj.windowType() == Qt.WindowType.Tool:
                 if kind == QEvent.Type.Polish:
                     obj.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
