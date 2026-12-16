@@ -290,6 +290,67 @@ def test_controller() -> None:
     check("the live preview switches it on again", tr.fielding is True and not c.panel_wanted)
 
 
+def test_ghost_stands_still() -> None:
+    print("The ghost stands still while its menu or a card is open")
+    cfg = dict(config.DEFAULTS, vault_path=str(TMP / "vault"), panel_theme="ghost_only", vault_log=False)
+    c = pb.Controller(FakeTracker(), cfg)
+    b, brain = c.bubble, c.bubble._brain
+    b._timer.stop()
+    clock = [0.0]
+    b._now = lambda: clock[0]
+    b.set_anchor(100, 900, 500, False)
+
+    def run(ms: int) -> set:
+        """Where the ghost was and how it looked, step by step."""
+        seen = set()
+        for _ in range(ms // 33):
+            clock[0] += 33
+            b._advance()
+            img = b.grab().toImage()
+            seen.add((b.x(), b.y(), bytes(img.constBits())))
+        return seen
+
+    def settle() -> None:
+        QTest.qWait(20)                         # the state follows in the next round of the event loop
+
+    def walk() -> None:
+        brain.action, brain._target, brain._returning, brain._pause_until = None, 700.0, False, 0.0
+
+    walk()
+    check("it walks while nothing is open", len({s[0] for s in run(600)}) > 5)
+    for i in range(3):
+        walk()
+        run(200)
+        c.toggle_panel()
+        settle()
+        check(f"menu open ({i + 1}.): nothing moves", len(run(12000)) == 1)
+        if i == 1:
+            QTest.keyClick(c._menu, Qt.Key_Escape)
+        else:
+            c._menu.close()
+        settle()
+        check("… closed: it walks on", not c._menu.isVisible() and len({s[0] for s in run(600)}) > 5)
+        c._menu_closed = 0.0
+    b.react("flip")
+    run(400)
+    c.toggle_panel()
+    settle()
+    check("a click during a flip: it stands on its feet", brain.action is None and len(run(2000)) == 1)
+    b.react("hop")
+    check("a reaction does not move it meanwhile", len(run(1000)) == 1)
+    c._hide_all = lambda: None                  # no chat window here: it would hide the card at once
+    c._menu.close()                             # an entry opens a card: the menu closes first
+    c.panel.show()
+    c.panel.activateWindow()
+    settle()
+    walk()
+    check("a card keeps it still too", c.panel.isVisible() and len(run(2000)) == 1)
+    c.panel.hide()
+    settle()
+    walk()
+    check("… and it moves again after the card", len({s[0] for s in run(600)}) > 5)
+
+
 def test_settings() -> None:
     print("Settings")
     cfg = dict(config.DEFAULTS, vault_path=str(TMP / "vault"), panel_theme="clean_card")
@@ -305,7 +366,7 @@ def test_settings() -> None:
 
 if __name__ == "__main__":
     for fn in (test_mirror, test_log, test_fixes, test_rewrite_and_answers, test_menu_and_cards,
-               test_controller, test_settings):
+               test_controller, test_ghost_stands_still, test_settings):
         fn()
     print(f"\n{'ALL OK' if not FAILS else f'{len(FAILS)} FAILED: {FAILS}'}")
     sys.stdout.flush()

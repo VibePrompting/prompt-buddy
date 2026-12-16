@@ -446,6 +446,13 @@ class Bubble(QWidget):
         self._brain.set_thinking(on)
         self.update()
 
+    def set_held(self, on: bool) -> None:
+        """"Ghost only": it stands still while its menu or a card is open."""
+        if on != self._brain.held:
+            self._brain.hold(on, self._now())
+            self._advance()
+            self.update()
+
     def touch(self) -> None:
         self._brain.touch(self._now())
 
@@ -472,7 +479,7 @@ class Bubble(QWidget):
     def paintEvent(self, _event) -> None:
         p = QPainter(self)
         ghost.paint_ghost_window(p, self._brain, self._colors, self._gx, self._gy, self._w, self._h,
-                           self._now(), self._motion())
+                           self._now(), "off" if self._brain.held else self._motion())
         d = self._w * 0.3                              # the two dots at the ghost's top corners
         p.setRenderHint(QPainter.Antialiasing)
         p.setPen(Qt.NoPen)
@@ -3849,6 +3856,7 @@ class Controller:
             self.panel_wanted = False
             self._give_back()
         QTimer.singleShot(0, self.apply)
+        QTimer.singleShot(0, self._hold_ghost)
 
     def _sent(self, _text: str) -> None:
         if self.bubble._score >= 70:
@@ -3870,6 +3878,11 @@ class Controller:
         self.apply()
         self.panel.raise_()
         self.panel.activateWindow()
+
+    def _hold_ghost(self) -> None:
+        """"Ghost only": the ghost stands still as long as its menu or a card is open, however that closes."""
+        self.bubble.set_held(bool(theme.discreet()) and (
+            self.panel.isVisible() or (self._menu is not None and self._menu.isVisible())))
 
     def _give_back(self) -> None:
         """"Ghost only": after the menu or a card the keyboard goes back to the chat app, so typing goes on."""
@@ -3896,9 +3909,12 @@ class Controller:
         menu = self._menu = self.panel.build_ghost_menu()
         menu.aboutToHide.connect(lambda: setattr(self, "_menu_closed", time.monotonic()))
         menu.aboutToHide.connect(self._give_back)
+        # a round later: the menu is hidden by then, and a card opened from it is already there
+        menu.aboutToHide.connect(lambda: QTimer.singleShot(0, self._hold_ghost))
         self.bubble.set_suggest(False)
         g = self.bubble.ghost_global_rect()
         menu.popup(QPoint(round(g.left()), round(g.top()) - menu.sizeHint().height() - 4))
+        self._hold_ghost()
         set_foreground(int(menu.winId()))
 
     def toggle_panel(self) -> None:

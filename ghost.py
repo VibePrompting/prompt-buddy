@@ -227,6 +227,7 @@ class Brain:
         self.action: str | None = None
         self.sleeping = False
         self.thinking = False
+        self.held = False
         self._start = 0.0
         self._target: float | None = None
         self._returning = False
@@ -248,8 +249,9 @@ class Brain:
             self.sleeping = False
 
     def react(self, name: str, now_ms: float) -> None:
-        """A move on request: "hop", "flip", "freak" or "walk". Motion "off" ignores them."""
-        if self.motion == "off":
+        """A move on request: "hop", "flip", "freak" or "walk". Motion "off" ignores them, and so
+        does a held ghost."""
+        if self.motion == "off" or self.held:
             return
         self.touch(now_ms)
         if name == "walk":
@@ -265,6 +267,13 @@ class Brain:
 
     def set_thinking(self, on: bool) -> None:
         self.thinking = bool(on)
+
+    def hold(self, on: bool, now_ms: float) -> None:
+        """Stands still where it is until it is let go; a walk then goes on, a jump does not."""
+        self.held = on
+        self.touch(now_ms)
+        if on:
+            self.action = None
 
     def touch(self, now_ms: float) -> None:
         """An interaction (hover, click, typing): it wakes up and the sleep timer restarts."""
@@ -298,6 +307,11 @@ class Brain:
             self.x, changed = max(lo, min(hi, self.x)), True
         if self.action and now_ms - self._start >= DURATION_MS[self.action]:
             self.action, changed = None, True
+        if self.held:
+            face = "up" if self.thinking else "open"
+            changed = changed or face != self.face
+            self.face = face
+            return changed
         lively, can_move = self.motion == "lively", self.motion != "off"
         if open_:
             self._target, self._returning = None, False
