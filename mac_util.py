@@ -99,34 +99,35 @@ def _ns_window(view: int):
     return objc.objc_object(c_void_p=ctypes.c_void_p(view)).window()
 
 
-def activate_pid(pid: int) -> None:
-    """Brings an app to the front. With the Accessibility permission this works from any app."""
-    if AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost", True) != 0:
-        app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
-        if app:
-            app.activateWithOptions_(2)         # NSApplicationActivateIgnoringOtherApps
-
-
 class _PSN(ctypes.Structure):
     _fields_ = [("high", ctypes.c_uint32), ("low", ctypes.c_uint32)]
 
 
-def _activate_self() -> None:
-    """Since macOS 14 an app may not simply activate itself (our window would get the keys while the chat
-    app stays "in front"); the old process call still does it."""
-    if not NSApp.isActive():
-        try:
-            lib = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
-            psn = _PSN(0, 2)                    # kCurrentProcess
-            lib.SetFrontProcessWithOptions(ctypes.byref(psn), 1)       # only the front window
-        except (OSError, AttributeError):
-            pass
-        NSApp.activateIgnoringOtherApps_(True)
+try:
+    _process = ctypes.CDLL("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+    _process.GetProcessForPID.argtypes = [ctypes.c_int, ctypes.POINTER(_PSN)]
+    _process.SetFrontProcessWithOptions.argtypes = [ctypes.POINTER(_PSN), ctypes.c_uint32]
+except (OSError, AttributeError):
+    _process = None
+
+
+def activate_pid(pid: int) -> None:
+    """Brings an app to the front, ours or another. Since macOS 14 the ordinary calls are only requests
+    the system may ignore (2026-12-16, macOS 15: both were), so the old process call goes first."""
+    psn = _PSN()
+    if _process is not None and _process.GetProcessForPID(pid, ctypes.byref(psn)) == 0 \
+            and _process.SetFrontProcessWithOptions(ctypes.byref(psn), 1) == 0:     # 1: only its front window
+        return
+    AXUIElementSetAttributeValue(AXUIElementCreateApplication(pid), "AXFrontmost", True)
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    if app:
+        app.activateWithOptions_(2)             # NSApplicationActivateIgnoringOtherApps
 
 
 def set_foreground(hwnd: int) -> None:
     if hwnd >= _VIEW_MIN:
-        _activate_self()
+        if not NSApp.isActive():
+            activate_pid(os.getpid())
         win = _ns_window(hwnd)
         if win is not None:
             win.makeKeyAndOrderFront_(None)
