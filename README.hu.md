@@ -174,6 +174,19 @@ Hét panel-téma közül választhatsz: Hajnali üveg, Vajpapír, Sötétkék ha
 kék, Tiszta kártya, Hajnali keret, Beszélő szellem. Van sötét mód is. Az „irányított” témák
 (Tiszta kártya, Hajnali keret, Beszélő szellem) lépésenként, egyenként mutatják a teendőt.
 
+A **Csak a szellem** a nyolcadik, láthatatlan megjelenés: a beviteli dobozon nincs semmi, közvetlenül az app
+saját mezőjébe írsz, és csak a szellem látszik. Rákattintva menü nyílik (Átírás, Javaslatok, Kérdések, Pontszám,
+Mód, Mentett promptok, Beállítások …), a kártyái a szellem fölött jelennek meg. Amit elfogadsz, elküldés nélkül
+bekerül az app mezőjébe; ha közben tovább írtál, nem ír bele semmit. Jó tudni:
+
+- A szövegbe rajzolt kiemelés, a prediktív szöveg és a **Tab** itt nincs.
+- A támogatott appok mezőjébe írt **minden prompt** az AI-szolgáltatódhoz kerül pontozásra, nem csak az, amit a
+  megnyitott panelbe írsz. Kérdéseket és javaslatokat csak a menü megnyitásakor kér.
+- Az átírás az egész szöveget cseréli, ezért a benne lévő `@fájl` említések sima szöveggé válnak. Egy-egy javaslat
+  csak a saját részét módosítja.
+- Egy prompt csak akkor kerül elküldöttként a naplóba, ha megjelenik a beszélgetésben; ehhez be kell kapcsolni a
+  következő prompt javaslatait.
+
 ### A szellem
 A kis pixeles szellem a beviteli mező tetején ül (nyitott panelnél a panel tetején), és rá kattintva
 nyílik meg a panel. Időnként sétál egyet, ugrik vagy szaltózik, hosszabb tétlenség után elalszik.
@@ -314,7 +327,7 @@ menti minden lap változását; ha valami hiányzik, a Mentés megnyitja azt a l
 | Obsidian vault mappa | `vault_path` | `Dokumentumok\ObsidianVault` | ide kerül a `50 Prompt Buddy` mappa |
 | Szerző | `author` | üres | a vault-jegyzetek `felelos:` sora; üresen kimarad (csak a `config.json`-ban) |
 | Felület nyelve | `ui_lang` | `en` | `en` vagy `hu` |
-| Megjelenés | `panel_theme` | `dawn_glass` | a hét téma egyike |
+| Megjelenés | `panel_theme` | `dawn_glass` | a hét téma egyike vagy `ghost_only` |
 | Sötét mód | `dark_mode` | ki | |
 | Javítás erőssége | `fix_level` | `2` | `0` ki … `4` átfogó (egész szám 0 és 4 között) |
 | Helyesírási javaslatok | `fix_spelling` | be | |
@@ -423,6 +436,7 @@ használnak, és pénzbe kerülhetnek. Ezek nem részei az automatikus tesztkés
 | Fájl | Feladat |
 |---|---|
 | `app.py` | a felület: panel, szellem-figura, beállítások, tálcaikon, belépési pont |
+| `fieldreader.py`, `fixlist.py` | „Csak a szellem”: az app saját mezőjének olvasása és módosítása; a javaslatok listája |
 | `ghost.py`, `ghostpreview.py` | a szellem: rajz, színek, mozdulatok és a beállítások előnézete |
 | `tracker.py`, `winevents.py`, `winutil.py` | a Claude és a ChatGPT ablakainak és beviteli mezőjének követése (UI Automation) |
 | `analyzer.py` | az AI-munka: pontozás, kérdések, javaslatok, átírás |

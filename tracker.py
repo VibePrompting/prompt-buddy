@@ -14,8 +14,9 @@ import psutil
 import uiautomation as auto
 from PySide6.QtCore import QThread, Signal
 
+import fieldreader
 from i18n import t as tr
-from winutil import (VK_A, VK_CONTROL, VK_RETURN, VK_V, clipboard_get_text,
+from winutil import (VK_A, VK_CONTROL, VK_END, VK_HOME, VK_RETURN, VK_V, clipboard_get_text,
                      clipboard_set_text, key_combo)
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
@@ -42,6 +43,7 @@ REFIND_S = 1.0           # searching a cheap tree again for a new input (UIA)
 MEASURE_S = 0.2          # measuring the found box's position (one cheap UIA call)
 PRUNE_S = 30.0           # closed windows leave the caches this often
 ERROR_LIMIT = 3          # loop errors in a row before everything is reset
+FIELD_POLL_S = 0.2       # reading the field's own text ("Ghost only" appearance; 1–3 ms)
 FOCUS_POLL_S = 0.2       # watching the focused Claude box (= the active chat)
 
 
@@ -470,6 +472,8 @@ class ClaudeTracker(QThread):
     changed = Signal(object)    # State
     delivered = Signal(bool, str)   # (success, message)
     conversation = Signal(str, str, bool)   # (window key, end of the conversation, still answering)
+    field = Signal(str, str)        # (window key, the text in the app's own field)
+    replaced = Signal(bool, str, object)    # (success, message, the field's text afterwards or None)
 
     def __init__(self, own_pid: int, debug: bool = False):
         super().__init__()
@@ -479,12 +483,23 @@ class ClaudeTracker(QThread):
         self._measured_win = None
         self._project = ""
         self._force_measure = False
-        self._jobs: queue.Queue[tuple[str, bool]] = queue.Queue()
+        self._jobs: queue.Queue[tuple[str, bool] | fieldreader.Replace] = queue.Queue()
         self._reading = False
+        self._fielding = False
+        self._last_field: tuple[str, str] | None = None
 
     def set_reading(self, on: bool) -> None:
         """Read the end of the conversation (for next-prompt suggestions) or not."""
         self._reading = on
+
+    def set_field_reading(self, on: bool) -> None:
+        """Read the text in the app's own field ("Ghost only" appearance) or not."""
+        self._last_field = None                 # switched on again: the current text is sent again
+        self._fielding = on
+
+    def replace(self, job: fieldreader.Replace) -> None:
+        """Change the text in the app's own field, without sending it."""
+        self._jobs.put(job)
 
     def remeasure(self) -> None:
         """Re-measure the input in the next cycle (e.g. after a resize ends)."""
@@ -495,6 +510,47 @@ class ClaudeTracker(QThread):
         self._jobs.put((text, send))
 
     def _deliver(self, win, inp, text: str, send: bool) -> tuple[bool, str]:
+        def place() -> str:
+            key_combo(VK_CONTROL, VK_A)   # replace the box's previous content
+            return ""
+        return self._paste(win, inp, text, place, send)
+
+    def _replace(self, win, inp, target_name: str, job: fieldreader.Replace) -> tuple[bool, str, str | None]:
+        """A change in the app's own field. The field is read again first: if the user has typed
+        since, nothing is touched. What cannot be placed exactly goes to the clipboard instead."""
+        if win is None or inp is None:
+            return False, tr("t_no_input"), None
+        if fieldreader.read(inp, target_name) != job.expected:
+            return False, tr("t_field_changed"), None
+        if job.op == "all" and job.expected and fieldreader.has_chip(inp):
+            return self._only_copy(job.text)
+        copy = False
+
+        def place() -> str:
+            nonlocal copy
+            if fieldreader.read(inp, target_name) != job.expected:   # typed while we took the focus
+                return tr("t_field_changed")
+            if job.op == "replace":
+                copy = not fieldreader.select_part(inp, job.find)
+                return tr("t_field_copied") if copy else ""
+            key_combo(VK_CONTROL, {"append": VK_END, "prepend": VK_HOME}.get(job.op, VK_A))
+            return ""
+        ok, msg = self._paste(win, inp, job.text, place, False)
+        if copy:
+            return self._only_copy(job.text)
+        return ok, msg, fieldreader.read(inp, target_name) if ok else None
+
+    @staticmethod
+    def _only_copy(text: str) -> tuple[bool, str, None]:
+        try:
+            clipboard_set_text(text)
+        except RuntimeError as exc:
+            return False, tr("t_error", err=exc), None
+        return False, tr("t_field_copied"), None
+
+    @staticmethod
+    def _paste(win, inp, text: str, place, send: bool) -> tuple[bool, str]:
+        """Focus, `place()` (puts the cursor or the selection; returns a message to stop), paste."""
         if win is None or inp is None:
             return False, tr("t_no_input")
         try:
@@ -510,7 +566,8 @@ class ClaudeTracker(QThread):
             fg = user32.GetForegroundWindow()
             if not fg or _pid_of(fg) != win.ProcessId:
                 return False, tr("t_no_focus")
-            key_combo(VK_CONTROL, VK_A)   # replace the box's previous content
+            if stop := place():
+                return False, stop
             key_combo(VK_CONTROL, VK_V)
             time.sleep(0.4)               # Chromium pastes it asynchronously
             if send:
@@ -662,7 +719,7 @@ class ClaudeTracker(QThread):
             backoff = Backoff()
             streak, last_prune = 0, 0.0
             prev_fg, prev_title = 0, ""
-            last_find = last_measure = last_project = last_focus = 0.0
+            last_find = last_measure = last_project = last_focus = last_field = 0.0
             next_conv = 0.0
             last_state = State()
             input_rect = None
@@ -756,6 +813,15 @@ class ClaudeTracker(QThread):
                             next_conv = time.time() + max(CONV_POLL_S, 4 * (time.time() - t0))
                             if res is not None:
                                 self.conversation.emit(f"{target.name}:{hwnd}", res[0], res[1])
+                        # 5) the field's own text ("Ghost only"): only in the foreground window
+                        if (self._fielding and inp is not None and now - last_field > FIELD_POLL_S
+                                and user32.GetForegroundWindow() == hwnd):
+                            last_field = now
+                            text = fieldreader.read(inp, target.name)
+                            got = (f"{target.name}:{hwnd}", text)
+                            if text is not None and got != self._last_field:
+                                self._last_field = got
+                                self.field.emit(*got)
                     state = self._state(hwnd, input_rect, target)
                     streak = 0
                 except Exception:
@@ -775,10 +841,16 @@ class ClaudeTracker(QThread):
                     last_state = state
                     self.changed.emit(state)
                 try:
-                    text, send = self._jobs.get(timeout=POLL_S)
+                    job = self._jobs.get(timeout=POLL_S)
                 except queue.Empty:
                     continue
-                self.delivered.emit(*self._deliver(win, inp, text, send))
+                if isinstance(job, fieldreader.Replace):
+                    ok, msg, after = self._replace(win, inp, target.name if target else "", job)
+                    if after is not None:          # the panel gets it with the result
+                        self._last_field = (f"{target.name}:{hwnd}", after)
+                    self.replaced.emit(ok, msg, after)
+                else:
+                    self.delivered.emit(*self._deliver(win, inp, *job))
 
     def _state(self, hwnd: int, input_rect, target: Target | None) -> State:
         pid = _pid_of(hwnd) if hwnd else 0

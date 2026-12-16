@@ -3,6 +3,12 @@
 All notable changes to Prompt Buddy are listed here. Versions follow
 [Semantic Versioning](https://semver.org/); before 1.0 any release can change settings or behaviour.
 
+## [Unreleased]
+
+### Added
+- **Ghost only** appearance (⚙ Settings → General → Appearance): no panel on the input box. You type into the
+  app's own field, and the ghost's menu and small cards give every function.
+
 ## [0.1.0] – 2026-12-01
 
 First public release.

@@ -80,6 +80,7 @@ def test_panel() -> None:
         panel.grab()
         check(f"{theme_id}: live switch and painting", theme.current_id() == theme_id)
     check("every switch is signalled", len(seen) == len(theme.ORDER))
+    panel.apply_theme("butter_paper")     # "Ghost only" shows the score on a card only (test_ghost_only.py)
 
     levels: list[float] = []
     cheers: list[int] = []
